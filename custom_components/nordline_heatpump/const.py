@@ -6,6 +6,24 @@ DOMAIN = "nordline_heatpump"
 CONF_SERIAL_PORT = "serial_port"
 CONF_BAUDRATE = "baudrate"
 
+# Indoor Room Temperature P-Control Configuration Keys & Defaults
+CONF_ROOM_CONTROL_ENABLE = "room_control_enable"
+CONF_INDOOR_SENSOR = "indoor_sensor_entity"
+CONF_ROOM_TARGET_TEMP = "room_target_temp"
+CONF_ROOM_KP = "room_control_kp"
+CONF_ROOM_ADJUST_TIME_1 = "room_adjust_time_1"
+CONF_ROOM_ADJUST_TIME_2 = "room_adjust_time_2"
+
+INDOOR_SENSOR_NONE = "None"
+DEFAULT_ROOM_CONTROL_ENABLE = False
+DEFAULT_INDOOR_SENSOR = INDOOR_SENSOR_NONE
+DEFAULT_ROOM_TARGET_TEMP = 21.5
+DEFAULT_ROOM_KP = 1.0
+DEFAULT_ROOM_ADJUST_TIME_1 = "06:00"
+DEFAULT_ROOM_ADJUST_TIME_2 = "18:00"
+ROOM_AVG_WINDOW_SECONDS = 6 * 3600  # 6-hour rolling window
+HEATING_SETPOINT_REG = 1192
+
 DEFAULT_SERIAL_PORT = "/dev/ttyUSB-TC"
 DEFAULT_BAUDRATE = 9600
 DEFAULT_NAME = "Nordline Heat Pump"
@@ -964,8 +982,6 @@ CONFIG_REGISTERS: list[dict[str, Any]] = [
         "mode": "box",
         "scale": 1,
         "step": 1,
-        "unit": "Hz",
-        "devClass": "frequency",
         "icon": "mdi:sine-wave",
         "min": 1,
         "max": 100
@@ -980,8 +996,6 @@ CONFIG_REGISTERS: list[dict[str, Any]] = [
         "mode": "box",
         "scale": 1,
         "step": 1,
-        "unit": "Hz",
-        "devClass": "frequency",
         "icon": "mdi:sine-wave",
         "min": 1,
         "max": 100
@@ -996,8 +1010,6 @@ CONFIG_REGISTERS: list[dict[str, Any]] = [
         "mode": "box",
         "scale": 1,
         "step": 1,
-        "unit": "Hz",
-        "devClass": "frequency",
         "icon": "mdi:sine-wave",
         "min": 0,
         "max": 100

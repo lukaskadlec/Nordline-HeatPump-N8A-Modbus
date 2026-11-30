@@ -94,6 +94,9 @@ class NordlineHeatPumpHub:
         # Writer reference for serial output
         self._writer: asyncio.StreamWriter | None = None
 
+        # Attached Indoor Room Temperature P-Controller (set in __init__.py)
+        self.room_controller: Any = None
+
     @property
     def is_connected(self) -> bool:
         """Return True if serial communication is active."""

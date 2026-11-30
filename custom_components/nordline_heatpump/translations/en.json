@@ -16,5 +16,21 @@
     "abort": {
       "already_configured": "This serial port is already configured."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Indoor Room Temperature P-Control",
+        "description": "Automatically adjust Heating Setpoint twice a day based on the 6-hour rolling average of a Home Assistant indoor temperature sensor: T_heating_new = T_heating_current + P * (T_room_target - T_room_6h_avg).",
+        "data": {
+          "room_control_enable": "Enable Automatic Room Temperature P-Control",
+          "indoor_sensor_entity": "Indoor Temperature Sensor Entity",
+          "room_target_temp": "Room Target Setpoint (°C)",
+          "room_control_kp": "Proportional Gain (P Value)",
+          "room_adjust_time_1": "Daily Adjustment Time 1",
+          "room_adjust_time_2": "Daily Adjustment Time 2"
+        }
+      }
+    }
   }
 }

@@ -20,11 +20,13 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, TELEMETRY_SENSORS_META
 from .entity import NordlineHeatPumpEntity
 from .hub import NordlineHeatPumpHub
+from .room_controller import NordlineRoomController
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,7 +36,7 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up all telemetry and diagnostic sensors."""
+    """Set up all telemetry, room P-control, and diagnostic sensors."""
     hub: NordlineHeatPumpHub = hass.data[DOMAIN][entry.entry_id]
 
     entities: list[SensorEntity] = []
@@ -47,6 +49,20 @@ async def async_setup_entry(
     # Add diagnostic sensors for bus watchdog and daily EEPROM write counter
     entities.append(NordlineDailyWritesSensor(hub))
     entities.append(NordlineLcdStatusSensor(hub))
+
+    if hub.room_controller is not None:
+        try:
+            ent_reg = er.async_get(hass)
+            old_avg_eid = ent_reg.async_get_entity_id(
+                "sensor", DOMAIN, "nordline_heatpump_room_indoor_3h_avg"
+            )
+            if old_avg_eid:
+                ent_reg.async_remove(old_avg_eid)
+        except Exception:
+            pass
+
+        entities.append(NordlineRoomAverageSensor(hub, hub.room_controller))
+        entities.append(NordlineRoomStatusSensor(hub, hub.room_controller))
 
     async_add_entities(entities)
 
@@ -142,3 +158,71 @@ class NordlineLcdStatusSensor(NordlineHeatPumpEntity, SensorEntity):
         if self._hub.lcd_emulator_enabled:
             return "Emulated (Node-RED/HA Responder)"
         return "Physical LCD Wall Unit Active"
+
+
+class NordlineRoomAverageSensor(NordlineHeatPumpEntity, SensorEntity):
+    """Sensor exposing the live 6-hour time-weighted rolling indoor temperature average."""
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 2
+    _attr_icon = "mdi:thermometer-lines"
+
+    def __init__(self, hub: NordlineHeatPumpHub, controller: NordlineRoomController) -> None:
+        """Initialize 6h rolling average sensor."""
+        super().__init__(hub, "room_indoor_6h_avg", "[Room] Temp - Indoor 6h Average")
+        self._controller = controller
+
+    @property
+    def available(self) -> bool:
+        """Available regardless of serial port state."""
+        return True
+
+    @property
+    def native_value(self) -> float | None:
+        """Return 6-hour rolling time-weighted average indoor temperature."""
+        return self._controller.indoor_6h_avg
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose live P-calculation preview and window coverage diagnostics."""
+        return {
+            "source_entity": self._controller.indoor_sensor,
+            "current_indoor_temp": self._controller.current_indoor_temp,
+            "window_coverage_minutes": round(self._controller.valid_window_seconds / 60.0, 1),
+            "preview_heating_setpoint": self._controller.preview_target_heating_setpoint(),
+            "last_adjustment_time": self._controller.last_adjustment_time,
+        }
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to room controller updates."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._controller.register_callback(self.async_write_ha_state))
+
+
+class NordlineRoomStatusSensor(NordlineHeatPumpEntity, SensorEntity):
+    """Diagnostic sensor showing the last twice-daily Indoor P-Control evaluation result."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:home-clock-outline"
+
+    def __init__(self, hub: NordlineHeatPumpHub, controller: NordlineRoomController) -> None:
+        """Initialize room P-control status sensor."""
+        super().__init__(hub, "room_p_control_status", "[Room] Status - P-Control Status")
+        self._controller = controller
+
+    @property
+    def available(self) -> bool:
+        """Available regardless of serial port state."""
+        return True
+
+    @property
+    def native_value(self) -> str:
+        """Return status summary."""
+        return self._controller.last_status
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to room controller updates."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._controller.register_callback(self.async_write_ha_state))

@@ -2,13 +2,14 @@
 TEPELNÉ ČERPADLO VZDUCH-VODA NORDLINE (N8A) - SPECIFIKACE KONFIGURAČNÍCH REGISTRŮ
 MAPOVÁNO Z OBRAZOVEK LCD OVLADAČE, PAKETŮ MODBUS RTU A OFICIÁLNÍHO MANUÁLU
 ================================================================================
-Verze dokumentu   : 1.2.0
-Datum             : 2026-10-10
+Verze dokumentu   : 1.3.0
+Datum             : 2026-11-30
 Autor             : Tým analýzy telemetrie Modbus a synchronizace s manuálem
 Umístění souboru  : c:\Dev\Lukas\Nordline-HeatPump-N8A-Modbus\heatpump_configuration_registers.cz.txt
 Anglický originál : heatpump_configuration_registers.txt
 Referenční spec.  : heatpump_rs485_protocol_spec.cz.txt / heatpump_rs485_protocol_spec.txt
-Referenční manuál : Nordline_N8A_Manual.pdf (Řídicí deska PC8002 PCB / 35005-310738 + 35005-310739)
+Referenční manuály: Nordline_N8A_Manual.pdf (Řídicí deska PC8002 PCB / 35005-310738 + 35005-310739)
+                    IAW2-0620_1.pdf (OEM manuál SpacePak SIM / PHNIX pro PC8002 - parametry, logika, chyby)
 Referenční snímky : display_screens/*.JPEG (31 fotografií obrazovek pořízených v sérii)
 Jazyk             : Čeština (překlad technické specifikace a tabulek)
 
@@ -60,9 +61,20 @@ P (P01..P05)     | Řízení oběhového čerpadla vody         | Pump          
 R (R01..R22)     | Požadované teploty a ekvitermní křivky | Temp                        | Výrobce / Uživatel      
 Timer (T01..T06) | Denní časovače Zapnutí / Vypnutí       | Timer                       | Uživatel                
 
-Hesla menu na LCD ovladači:
-- Kód "066" nebo "66" : Přístup k továrním / výrobním parametrům
-- Kód "022" nebo "22" : Uživatelský přístup / kontrola stavu vstupů a výstupů (I/O)
+Hesla menu a speciální funkce LCD ovladače (IAW2-0620_1.pdf str. 21-27):
+- Kód "066" nebo "66" : Přístup k továrním / systémovým parametrům (plná konfigurace R/W)
+- Kód "022" nebo "22" : Uživatelské parametry, stav jednotky ("Load Status", "Switch Status", "Temp Status"),
+                        historie poruch (až 35 časově označených záznamů od nejnovějšího s pamětí po vypnutí)
+                        a nastavení jasu displeje (s pamětí po výpadku napájení)
+- Kód "855"           : Rozhraní pro nahrání / stažení (Upload / Download) systémových parametrů mezi LCD a PCB
+- Podpora 2 displejů  : Sběrnici RS-485 mohou sdílet až 2 barevné ovladače při nastavení Slave adresy 1 na hlavním
+                        a adresy 2 na sekundárním displeji (komunikační vzdálenost >= 100 m)
+- Přepočet jednotek   : Přepnutí H03 (0=°C, 1=°F) přepočítá absolutní teploty dle °C = (°F - 32) * 5/9 a rozdílové
+                        parametry hystereze (A03, R04, R05, R13) dle °C = °F * 5/9
+- Záznam křivky       : Zaznamenává vstupní (T01) a výstupní (T02) teplotu vody každých 5 min (ukládá celé hodinové
+                        bloky po 12 bodech v zapnutém stavu)
+- Test dotyku displeje: 10 poklepání do pravého dolního rohu obrazovky Load Status během 4 s otevře testovací mřížku
+                        40 dotykových zón (ukončení druhým klepnutím do pravého dolního pole nebo po 1 minutě)
 
 
 --------------------------------------------------------------------------------
@@ -137,44 +149,44 @@ Reg        | ID  | Název parametru                  | Surová | Dec/Hex | Měř
 1016       | -   | Rezervováno                      | 0      | 0x0000  | 1       | 0                 | -                                    | uint16                                                       
 1017       | -   | Rezervováno                      | 0      | 0x0000  | 1       | 0                 | -                                    | uint16                                                       
 1018       | H01 | Autostart (Paměť výpadku proudu) | 1      | 0x0001  | 1       | Ano (Yes)         | 0 .. 1 (Výchozí: 1 / Ano)            | enum: 0=Ne (Po výpadku vypnuto), 1=Ano (Pamatovat stav)      
-1019       | H02 | Jednotka Master/Slave            | 0      | 0x0000  | 1       | Master            | 0 .. 1 (Výchozí: 0 / Master)         | enum: 0=Master, 1=Slave                                      
-1020       | H03 | Jednotka teploty                 | 0      | 0x0000  | 1       | °C                | 0 .. 1 (Výchozí: 0 / °C)             | enum: 0=°C, 1=°F                                             
-1021       | H04 | Polarita 4cestného ventilu       | 0      | 0x0000  | 1       | Sepnut při topení | 0 .. 1 (Výchozí: 0 / On-heating)     | enum: 0=Sepnut při topení, 1=Rozepnut při topení             
+1019       | H02 | Master/Slave (Externí řízení)    | 0      | 0x0000  | 1       | Master            | 0 .. 1 (Výchozí: 0 / Master)         | enum: 0=Master (LCD panel), 1=Slave (Vodičové vstupy S04/S05)
+1020       | H03 | Jednotka teploty                 | 0      | 0x0000  | 1       | °C                | 0 .. 1 (Výchozí: 0=°C / SIM: 1=°F)   | enum: 0=°C, 1=°F                                             
+1021       | H04 | Polarita 4cestného ventilu (O/B) | 0      | 0x0000  | 1       | Sepnut při topení | 0 .. 1 (Výchozí: 0 / On-heating)     | enum: 0=Sepnut při topení, 1=Rozepnut při topení             
 1022       | H05 | Polarita 3cestného ventilu       | 1      | 0x0001  | 1       | Rozepnut při TUV  | 0 .. 1 (Výchozí: 0 / On-heat water)  | enum: 0=Sepnut při TUV, 1=Rozepnut při TUV                   
 1023       | H06 | Řízení frekvence - hodnota P     | 5      | 0x0005  | 1       | 5                 | 1 .. 100 (Výchozí: 5)                | uint16 (PID P)                                               
 1024       | H07 | Řízení frekvence - hodnota I     | 1      | 0x0001  | 1       | 1                 | 1 .. 100 (Výchozí: 1)                | uint16 (PID I)                                               
 1025       | H08 | Řízení frekvence - hodnota D     | 5      | 0x0005  | 1       | 5                 | 0 .. 100 (Výchozí: 5)                | uint16 (PID D)                                               
-1026       | H09 | Minimální frekvence kompresoru   | 30     | 0x001E  | 1       | 30 Hz             | 20 .. 60 Hz (Výchozí: 30)            | uint16 (Hz)                                                  
-1027       | H10 | Maximální frekvence kompresoru   | 80     | 0x0050  | 1       | 80 Hz             | 30 .. 120 Hz (Výchozí: 90)           | uint16 (Hz)                                                  
-1028       | H11 | Volba modelu                     | 17     | 0x0011  | 1       | 17                | 0 .. 50 (Výchozí: 17)                | uint16 (ID modelu PC8002)                                    
-1029       | H12 | Ruční frekvence pohonu           | 0      | 0x0000  | 1       | 0 Hz              | 0 .. 90 Hz (Výchozí: 0)              | uint16 (Hz, 0=Auto)                                          
-1030       | H13 | Povolení funkce PFC              | 1      | 0x0001  | 1       | Ano               | 0 .. 1 (Výchozí: 1 / Ano)            | enum: 0=Ne, 1=Ano                                            
-1031       | H14 | Přídavný elektrický dohřev       | 0      | 0x0000  | 1       | Vypnuto           | 0 .. 1 (Výchozí: 0 / Vypnuto)        | enum: 0=Vypnuto, 1=Zapnuto (Parametr menu)                   
+1026       | H09 | Minimální frekvence kompresoru   | 30     | 0x001E  | 1       | 30 Hz             | 20 .. 60 Hz (Výchozí: 30)            | uint16 (Hz, Min. otáčky kompresoru)                          
+1027       | H10 | Maximální frekvence kompresoru   | 80     | 0x0050  | 1       | 80 Hz             | 30 .. 120 Hz (Výchozí: 90)           | uint16 (Hz, Max. otáčky kompresoru)                          
+1028       | H11 | Volba modelu                     | 17     | 0x0011  | 1       | 17                | 0 .. 50 (Výchozí: 17)                | uint16 (ID kompresoru / modelu PC8002)                       
+1029       | H12 | Ruční frekvence pohonu           | 0      | 0x0000  | 1       | 0 Hz              | 0 .. 90 Hz (Výchozí: 0)              | uint16 (Hz, 0=Ruční řízení vypnuto / Auto)                   
+1030       | H13 | Povolení funkce PFC              | 1      | 0x0001  | 1       | Ano               | 0 .. 1 (Výchozí: 1 / Ano)            | enum: 0=Ne, 1=Ano (Korekce účiníku PFC zap/vyp)              
+1031       | H14 | Přídavný elektrický dohřev       | 0      | 0x0000  | 1       | Vypnuto           | 0 .. 1 (Výchozí: 0 / Vypnuto)        | enum: 0=Vyp, 1=Zap (Fast Heating; blokováno při R12=0 a Chl) 
 1032       | H15 | Adresa jednotky (Modbus Slave ID)| 1      | 0x0001  | 1       | 1                 | 1 .. 247 (Výchozí: 1)                | uint16 (Adresa Modbus)                                       
 1033..1039 | -   | Rezervováno                      | 0      | 0x0000  | 1       | 0                 | -                                    | uint16 (Reg 1033 až 1039)                                    
-1040       | A01 | Protimrazová teplota             | 50     | 0x0032  | 0.1     | 5.0 °C            | -10 .. 10 °C (Výchozí: 5.0)          | int16 (/10 °C)                                               
-1041       | A02 | Protimrazový nízký tlak          | 20     | 0x0014  | 0.1     | 2.0 bar           | 0 .. 10 bar (Výchozí: 2.0)           | int16 (/10 bar)                                              
-1042       | A03 | Protimrazový rozdíl teplot       | 20     | 0x0014  | 0.1     | 2.0 °C            | 0 .. 10 °C (Výchozí: 2.0)            | int16 (/10 °C)                                               
-1043       | A04 | Venkovní teplota odstavení       | -200   | 0xFF38  | 0.1     | -20.0 °C          | -30 .. 10 °C (Výchozí: -20.0)        | int16 signed (/10 °C)                                        
-1044       | A05 | Bezpečná teplota výtlaku         | 1100   | 0x044C  | 0.1     | 110.0 °C          | 80 .. 130 °C (Výchozí: 110.0)        | int16 (/10 °C)                                               
-1045       | A06 | Teplota otevření vstřik. ventilu | 350    | 0x015E  | 0.1     | 35.0 °C           | 10 .. 50 °C (Výchozí: 35.0)          | int16 (/10 °C)                                               
+1040       | A01 | Protimrazová teplota             | 50     | 0x0032  | 0.1     | 5.0 °C            | -10 .. 10 °C (Výchozí: 5.0)          | int16 (/10 °C, Protimrazová teplota výstupu T02)             
+1041       | A02 | Protimrazový nízký tlak          | 20     | 0x0014  | 0.1     | 2.0 bar           | 0 .. 10 bar (Výchozí: 2.0 / SIM: 0.0)| int16 (/10 bar, Protimrazový sací tlak T08)                  
+1042       | A03 | Protimrazový rozdíl teplot       | 20     | 0x0014  | 0.1     | 2.0 °C            | 0 .. 10 °C (Výchozí: 2.0)            | int16 (/10 °C, Diference obnovení protimraz. ochrany)        
+1043       | A04 | Venkovní teplota odstavení       | -200   | 0xFF38  | 0.1     | -20.0 °C          | -30 .. 10 °C (Výchozí: -20.0)        | int16 signed (/10 °C, Min. provozní venkovní tepl. T07)      
+1044       | A05 | Ochranná teplota výtlaku         | 1100   | 0x044C  | 0.1     | 110.0 °C          | 80 .. 130 °C (Výchozí: 110.0)        | int16 (/10 °C, Max. teplota výtlaku kompresoru T03)          
+1045       | A06 | Teplota otevření vstřik. ventilu | 350    | 0x015E  | 0.1     | 35.0 °C           | 10 .. 50 °C (Výchozí: 35.0)          | int16 (/10 °C, Otevření sprchy kondenzátoru při chlazení)    
 1046..1058 | -   | Rezervováno                      | 0      | 0x0000  | 1       | 0                 | -                                    | uint16 (Reg 1046 až 1058)                                    
-1059       | F01 | Max. otáčky při topení           | 800    | 0x0320  | 1       | 800 rpm           | 0 .. 2000 rpm (Výchozí: 1050)        | uint16 (ot./min)                                             
-1060       | F02 | Min. otáčky při topení           | 300    | 0x012C  | 1       | 300 rpm           | 0 .. 2000 rpm (Výchozí: 300)         | uint16 (ot./min)                                             
-1061       | F03 | Nízký tlak sání pro topení       | 30     | 0x001E  | 0.1     | 3.0 bar           | 0 .. 20 bar (Výchozí: 3.0)           | int16 (/10 bar)                                              
-1062       | F04 | Vysoký tlak sání pro topení      | 110    | 0x006E  | 0.1     | 11.0 bar          | 0 .. 20 bar (Výchozí: 11.0)          | int16 (/10 bar)                                              
-1063       | F05 | Max. otáčky při chlazení         | 550    | 0x0226  | 1       | 550 rpm           | 0 .. 2000 rpm (Výchozí: 1050)        | uint16 (ot./min)                                             
-1064       | F06 | Min. otáčky při chlazení         | 300    | 0x012C  | 1       | 300 rpm           | 0 .. 2000 rpm (Výchozí: 300)         | uint16 (ot./min)                                             
-1065       | F07 | Vysoký tlak výtlaku pro chlazení | 280    | 0x0118  | 0.1     | 28.0 bar          | 0 .. 50 bar (Výchozí: 33.0)          | int16 (/10 bar)                                              
-1066       | F08 | Nízký tlak výtlaku pro chlazení  | 200    | 0x00C8  | 0.1     | 20.0 bar          | 0 .. 50 bar (Výchozí: 15.0)          | int16 (/10 bar)                                              
-1067       | F09 | Ruční otáčky ventilátoru         | 0      | 0x0000  | 1       | 0 rpm             | 0 .. 2000 rpm (Výchozí: 0)           | uint16 (ot./min, 0=Auto)                                     
-1068       | F10 | Časovač tichého režimu           | 0      | 0x0000  | 1       | Ne (Off)          | 0 .. 1 (Výchozí: 0 / Ne)             | enum: 0=Ne, 1=Ano                                            
-1069       | F11 | Začátek tichého režimu (Hodina)  | 22     | 0x0016  | 1       | 22 h              | 0 .. 23 h (Výchozí: 0)               | uint16 (Hodina 0-23)                                         
-1070       | F12 | Konec tichého režimu (Hodina)    | 1      | 0x0001  | 1       | 1 h               | 0 .. 23 h (Výchozí: 0)               | uint16 (Hodina 0-23)                                         
-1071       | F13 | Otáčky ventilátoru v tichém rež. | 450    | 0x01C2  | 1       | 450 rpm           | 300 .. 1300 rpm (Výchozí: 600)       | uint16 (ot./min)                                             
+1059       | F01 | Max. otáčky při topení           | 800    | 0x0320  | 1       | 800 rpm           | 0 .. 2000 rpm (Výchozí: 1050)        | uint16 (ot./min, Max. otáčky ventilátoru v topení)           
+1060       | F02 | Min. otáčky při topení           | 300    | 0x012C  | 1       | 300 rpm           | 0 .. 2000 rpm (Výchozí: 300)         | uint16 (ot./min, Min. otáčky ventilátoru v topení)           
+1061       | F03 | Nízký tlak sání pro topení       | 30     | 0x001E  | 0.1     | 3.0 bar           | 0 .. 20 bar (Výchozí: 3.0 / SIM: 4.0)| int16 (/10 bar, Tlak sání pro max. otáčky v topení)          
+1062       | F04 | Vysoký tlak sání pro topení      | 110    | 0x006E  | 0.1     | 11.0 bar          | 0 .. 20 bar (Výchozí: 11.0)          | int16 (/10 bar, Tlak sání pro min. otáčky v topení)          
+1063       | F05 | Max. otáčky při chlazení         | 550    | 0x0226  | 1       | 550 rpm           | 0 .. 2000 rpm (Výchozí: 1050)        | uint16 (ot./min, Max. otáčky ventilátoru v chlazení)         
+1064       | F06 | Min. otáčky při chlazení         | 300    | 0x012C  | 1       | 300 rpm           | 0 .. 2000 rpm (Výchozí: 300)         | uint16 (ot./min, Min. otáčky ventilátoru v chlazení)         
+1065       | F07 | Vysoký tlak výtlaku pro chlazení | 280    | 0x0118  | 0.1     | 28.0 bar          | 0 .. 50 bar (Výchozí: 33.0)          | int16 (/10 bar, Tlak výtlaku pro max. otáčky v chlazení)     
+1066       | F08 | Nízký tlak výtlaku pro chlazení  | 200    | 0x00C8  | 0.1     | 20.0 bar          | 0 .. 50 bar (Výchozí: 15.0)          | int16 (/10 bar, Tlak výtlaku pro min. otáčky v chlazení)     
+1067       | F09 | Ruční otáčky ventilátoru         | 0      | 0x0000  | 1       | 0 rpm             | 0 .. 2000 rpm (Výchozí: 0)           | uint16 (ot./min, 0=Auto; >0 přebíjí tlakovou regulaci)       
+1068       | F10 | Časovač tichého režimu           | 0      | 0x0000  | 1       | Ne (Off)          | 0 .. 1 (Výchozí: 0 / Ne)             | enum: 0=Ne, 1=Ano (Plánovaný tichý režim zapnut)             
+1069       | F11 | Začátek tichého režimu (Hodina)  | 22     | 0x0016  | 1       | 22 h              | 0 .. 23 h (Výchozí: 0)               | uint16 (Hodina 0-23, začátek tichého režimu včetně)          
+1070       | F12 | Konec tichého režimu (Hodina)    | 1      | 0x0001  | 1       | 1 h               | 0 .. 23 h (Výchozí: 0)               | uint16 (Hodina 0-23, konec tichého režimu bez této hod.)     
+1071       | F13 | Otáčky ventilátoru v tichém rež. | 450    | 0x01C2  | 1       | 450 rpm           | 300 .. 1300 rpm (Výchozí: 600)       | uint16 (ot./min, Strop otáček ventilátoru v tichém rež.)     
 1072       | F14 | Jmenovité otáčky DC/EC ventilát. | 600    | 0x0258  | 1       | 600 rpm           | 0 .. 1300 rpm (Výchozí: 600)         | uint16 (ot./min)                                             
-1073       | F15 | Typ motoru ventilátoru           | 1      | 0x0001  | 1       | 1                 | 0 .. 2 (Výchozí: 1 / DC)             | enum: 0=AC, 1=DC, 2=2xDC                                     
-1074       | -   | Rychlý tichý režim (Fast Mute 8h)| 0      | 0x0000  | 1       | Vypnuto           | 0 .. 1 (Aktivní 8 hodin)             | enum: 0=Vypnuto, 1=Zapnuto                                   
+1073       | F15 | Typ motoru ventilátoru           | 1      | 0x0001  | 1       | 1                 | 0 .. 2 (Výchozí: 1 N8A / 2 SIM-060)  | enum: 0=AC/High, 1=1xDC (N8A/SIM-036), 2=2xDC ventilátor     
+1074       | -   | Rychlý tichý režim (Fast Mute 8h)| 0      | 0x0000  | 1       | Vypnuto           | 0 .. 1 (Aktivní 8 hodin)             | enum: 0=Vypnuto, 1=Zapnuto (Omezí na F13 po 8h; ruší F10)    
 1075..1090 | -   | Rezervováno                      | 0      | 0x0000  | 1       | 0                 | -                                    | uint16 (Reg 1075 až 1090)                                    
 
 
@@ -185,17 +197,17 @@ Reg        | ID  | Název parametru              | Surová | Dec/Hex | Měřítk
 -----------+-----+------------------------------+--------+---------+---------+-------------------+-------------------------------+------------------------------------------
 1091..1099 | -   | Rezervováno                  | 0      | 0x0000  | 1       | 0                 | -                             | uint16 (Reg 1091 až 1099)                
 1100       | -   | Potvrzení adresy Bloku 2     | 1091   | 0x0443  | 1       | 1091              | 1091                          | uint16 (Konstanta)                       
-1101       | D01 | Teplota ukončení odmrazování | 150    | 0x0096  | 0.1     | 15.0 °C           | 1 .. 40 °C (Výchozí: 13.0)    | int16 (/10 °C)                           
-1102       | D02 | Tlak ukončení odmrazování    | 250    | 0x00FA  | 0.1     | 25.0 bar          | 1 .. 25 bar (Výchozí: 25.0)   | int16 (/10 bar, 25 bar = 41 °C)          
-1103       | D03 | Cyklus odmrazování           | 30     | 0x001E  | 1       | 30 min            | 1 .. 90 min (Výchozí: 45)     | uint16 (Minuty)                          
-1104       | D04 | Max. doba odmrazování        | 10     | 0x000A  | 1       | 10 min            | 1 .. 20 min (Výchozí: 8)      | uint16 (Minuty)                          
-1105       | D05 | Klouzavý horní bod LP tlaku  | 59     | 0x003B  | 0.1     | 5.9 bar           | 1 .. 20 bar (Výchozí: 5.3)    | int16 (/10 bar, 5.3 bar = -12 °C)        
-1106       | D06 | Klouzavý dolní bod LP tlaku  | 28     | 0x001C  | 0.1     | 2.8 bar           | 1 .. 20 bar (Výchozí: 2.8)    | int16 (/10 bar, 2.8 bar = -28 °C)        
-1107       | D07 | Klouzavý horní bod venk. tepl| 40     | 0x0028  | 0.1     | 4.0 °C            | -10 .. 10 °C (Výchozí: 2.0)   | int16 (/10 °C)                           
-1108       | D08 | Klouzavý dolní bod venk. tepl| -150   | 0xFF6A  | 0.1     | -15.0 °C          | -30 .. 10 °C (Výchozí: -15.0) | int16 signed (/10 °C)                    
-1109       | D09 | Klouzavé odmrazování         | 1      | 0x0001  | 1       | Ano               | 0 .. 1 (Výchozí: 1 / Ano)     | enum: 0=Ne, 1=Ano                        
-1110       | D10 | Elektrický dohřev při odmraz.| 0      | 0x0000  | 1       | Ne                | 0 .. 1 (Výchozí: 0 / Ne)      | enum: 0=Ne (Zachovat stav), 1=Ano (Vynutit)
-1111       | D11 | Frekvence při odmrazování    | 70     | 0x0046  | 1       | 70 Hz             | 0 .. 90 Hz (Výchozí: 70)      | uint16 (Hz)                              
+1101       | D01 | Teplota ukončení odmrazování | 150    | 0x0096  | 0.1     | 15.0 °C           | 1 .. 40 °C (Výchozí: 13.0)    | int16 (/10 °C, Koncová teplota výparníku T06)
+1102       | D02 | Tlak ukončení odmrazování    | 250    | 0x00FA  | 0.1     | 25.0 bar          | 1 .. 25 bar (Výchozí: 25.0)   | int16 (/10 bar, Koncový tlak výtlaku T09; 25 bar = 41 °C)
+1103       | D03 | Cyklus odmrazování           | 30     | 0x001E  | 1       | 30 min            | 1 .. 90 min (Výchozí: 45)     | uint16 (Minuty, Min. interval mezi dvěma odmrazováními)
+1104       | D04 | Max. doba odmrazování        | 10     | 0x000A  | 1       | 10 min            | 1 .. 20 min (Výchozí: 8)      | uint16 (Minuty, Maximální délka cyklu odmrazování)
+1105       | D05 | Klouzavý horní bod LP tlaku  | 59     | 0x003B  | 0.1     | 5.9 bar           | 1 .. 20 bar (Výchozí: 5.3)    | int16 (/10 bar, Horní mez křivky LP; 5.3 bar = -12 °C)
+1106       | D06 | Klouzavý dolní bod LP tlaku  | 28     | 0x001C  | 0.1     | 2.8 bar           | 1 .. 20 bar (Výchozí: 2.8)    | int16 (/10 bar, Dolní mez křivky LP; 2.8 bar = -28 °C)
+1107       | D07 | Klouzavý horní bod venk. tepl| 40     | 0x0028  | 0.1     | 4.0 °C            | -10 .. 10 °C (Výchozí: 2.0)   | int16 (/10 °C, Horní venkovní teplota křivky odmrazování)
+1108       | D08 | Klouzavý dolní bod venk. tepl| -150   | 0xFF6A  | 0.1     | -15.0 °C          | -30 .. 10 °C (Výchozí: -15.0) | int16 signed (/10 °C, Dolní venkovní teplota křivky)
+1109       | D09 | Klouzavé odmrazování         | 1      | 0x0001  | 1       | Ano               | 0 .. 1 (Výchozí: 1 / Ano)     | enum: 0=Ne, 1=Ano (Ekonomické odmraz. závislé na okolí)
+1110       | D10 | Elektrický dohřev při odmraz.| 0      | 0x0000  | 1       | Ne                | 0 .. 1 (Výchozí: 0 / Ne)      | enum: 0=Ne (Zachovat stav), 1=Ano (Zapnout při odmraz.)
+1111       | D11 | Frekvence při odmrazování    | 70     | 0x0046  | 1       | 70 Hz             | 0 .. 90 Hz (Výchozí: 70)      | uint16 (Hz, Cílová frekvence kompresoru při odmrazování)
 1112..1126 | -   | Rezervováno                  | 0      | 0x0000  | 1       | 0                 | -                             | uint16 (Reg 1112 až 1126)                
 1127       | E01 | Režim nastavení ventilu EEV  | 1      | 0x0001  | 1       | Auto              | 0 .. 1 (Výchozí: 1 / Auto)    | enum: 0=Ručně, 1=Auto                    
 1128       | E02 | Přehřátí při topení          | 40     | 0x0028  | 0.1     | 4.0 °C            | -10 .. 10 °C (Výchozí: 5.0)   | int16 (/10 °C)                           
@@ -223,11 +235,11 @@ Reg        | ID  | Název parametru              | Surová | Dec/Hex | Měřítk
 1162       | G03 | Čas spuštění dezinfekce      | 1      | 0x0001  | 1       | 1 h               | 0 .. 23 h (Výchozí: 0)        | uint16 (Hodina 0-23)                     
 1163       | G04 | Pracovní cyklus (Perioda)    | 30     | 0x001E  | 1       | 30 dní            | 1 .. 30 dní (Výchozí: 7)      | uint16 (Dny)                             
 1164..1166 | -   | Rezervováno                  | 0      | 0x0000  | 1       | 0                 | -                             | uint16 (Reg 1164 až 1166)                
-1167       | P01 | Režim běhu čerpadla          | 1      | 0x0001  | 1       | With Compressor   | 0 .. 2 (Výchozí: 1 / With Comp) | enum: 0=Always On, 1=With Compressor, 2=Interval
-1168       | P02 | Interval běhu čerpadla       | 30     | 0x001E  | 1       | 30 min            | 0 .. 120 min (Výchozí: 30)    | uint16 (Minuty)                          
-1169       | P03 | Doba chodu čerpadla v interv.| 3      | 0x0003  | 1       | 3 min             | 0 .. 30 min (Výchozí: 3)      | uint16 (Minuty)                          
-1170       | P04 | Předstih spuštění čerpadla   | 3      | 0x0003  | 1       | 3 min             | 0 .. 30 min (Výchozí: 1)      | uint16 (Minuty před kompresorem)         
-1171       | P05 | Ruční ovládání čerpadla      | 0      | 0x0000  | 1       | Ne                | 0 .. 1 (Výchozí: 0 / Ne)      | enum: 0=Ne, 1=Ano                        
+1167       | P01 | Režim běhu čerpadla          | 1      | 0x0001  | 1       | With Compressor   | 0 .. 2 (Výchozí: 1 / With Comp) | enum: 0=Ordinary (Always On), 1=Special (S komp.), 2=Interval
+1168       | P02 | Interval běhu čerpadla       | 30     | 0x001E  | 1       | 30 min            | 0 .. 120 min (Výchozí: 30)    | uint16 (Minuty mezi pulzními náběhy při P01=2)
+1169       | P03 | Doba chodu čerpadla v interv.| 3      | 0x0003  | 1       | 3 min             | 0 .. 30 min (Výchozí: 3)      | uint16 (Minuty délky pulzního chodu při P01=2)
+1170       | P04 | Předstih spuštění čerpadla   | 3      | 0x0003  | 1       | 3 min             | 0 .. 30 min (Výchozí: 1)      | uint16 (Minuty chodu čerpadla před startem kompresoru)
+1171       | P05 | Ruční ovládání čerpadla      | 0      | 0x0000  | 1       | Ne                | 0 .. 1 (Výchozí: 0 / Ne)      | enum: 0=Ne, 1=Ano (Ruční nucené sepnutí čerpadla)
 1172..1180 | -   | Rezervováno                  | 0      | 0x0000  | 1       | 0                 | -                             | uint16 (Reg 1172 až 1180)                
 
 
@@ -238,28 +250,28 @@ Reg        | ID  | Název parametru                  | Surová | Dec/Hex | Měř
 -----------+-----+----------------------------------+--------+---------+---------+-------------------+------------------------------------+--------------------------------------------
 1181..1189 | -   | Rezervováno                      | 0      | 0x0000  | 1       | 0                 | -                                  | uint16 (Reg 1181 až 1189)                  
 1190       | -   | Potvrzení adresy Bloku 3         | 1181   | 0x049D  | 1       | 1181              | 1181                               | uint16 (Konstanta)                          
-1191       | R01 | Požadovaná teplota TUV           | 505    | 0x01F9  | 0.1     | 50.5 °C           | R06 .. R07 (Výchozí: 55.0)         | int16 (/10 °C, Krok: 0.5 °C)               
-1192       | R02 | Požadovaná teplota topení        | 220    | 0x00DC  | 0.1     | 22.0 °C           | R08 .. R09 (Výchozí: 40.0)         | int16 (/10 °C, Krok: 0.5 °C)               
-1193       | R03 | Požadovaná teplota chlazení      | 200    | 0x00C8  | 0.1     | 20.0 °C           | R10 .. R11 (Výchozí: 12.0)         | int16 (/10 °C, Krok: 0.5 °C)               
-1194       | R04 | Diference návratu po spuštění    | 30     | 0x001E  | 0.1     | 3.0 °C            | 0 .. 10 °C (Výchozí: 2/5)          | int16 (/10 °C, Hystereze)                  
-1195       | R05 | Teplotní diference pohotovosti   | 30     | 0x001E  | 0.1     | 3.0 °C            | 0 .. 10 °C (Výchozí: 2/5)          | int16 (/10 °C, Hystereze)                  
-1196       | R06 | Min. požadovaná teplota TUV      | 400    | 0x0190  | 0.1     | 40.0 °C           | 0 .. R07 (Výchozí: 40.0)           | int16 (/10 °C)                             
-1197       | R07 | Max. požadovaná teplota TUV      | 650    | 0x028A  | 0.1     | 65.0 °C           | R06 .. 65 °C (Výchozí: 65.0)       | int16 (/10 °C)                             
-1198       | R08 | Min. požadovaná teplota topení   | 200    | 0x00C8  | 0.1     | 20.0 °C           | 20 .. 30 °C (Výchozí: 30.0)        | int16 (/10 °C)                             
-1199       | R09 | Max. požadovaná teplota topení   | 500    | 0x01F4  | 0.1     | 50.0 °C           | 30 .. 60 °C (Výchozí: 50.0)        | int16 (/10 °C)                             
-1200       | R10 | Min. požadovaná teplota chlazení | 120    | 0x0078  | 0.1     | 12.0 °C           | 8 .. 20 °C (Výchozí: 12.0)         | int16 (/10 °C)                             
-1201       | R11 | Max. požadovaná teplota chlazení | 200    | 0x00C8  | 0.1     | 20.0 °C           | 20 .. 30 °C (Výchozí: 20.0)        | int16 (/10 °C)                             
-1202       | R12 | Režim elektrického dohřevu       | 0      | 0x0000  | 1       | Nepoužito         | 0 .. 2 (Výchozí: 0 / Nepoužito)    | enum: 0=Nepoužito, 1=Topení, 2=Nádrž TUV   
-1203       | R13 | Diference spuštění el. dohřevu   | 50     | 0x0032  | 0.1     | 5.0 °C            | 0 .. 10 °C (Výchozí: 5.0)          | int16 (/10 °C)                             
-1204       | R14 | Venkovní teplota spuštění el.doh.| 20     | 0x0014  | 0.1     | 2.0 °C            | -10 .. 30 °C (Výchozí: 5.0)        | int16 (/10 °C)                             
-1205       | R15 | Zpoždění elektrického dohřevu    | 45     | 0x002D  | 1       | 45 min            | 0 .. 60 min (Výchozí: 30)          | uint16 (Minuty)                            
-1206       | R16 | Okamžité spuštění el. dohřevu AT | -50    | 0xFFCE  | 0.1     | -5.0 °C           | -30 .. 20 °C (Výchozí: 2.0)        | int16 signed (/10 °C)                      
-1207       | R17 | Kompenzace-ZAP při nízké tepl. AT| 0      | 0x0000  | 0.1     | 0.0 °C            | R18 .. 0 °C (Výchozí: -30.0)       | int16 (/10 °C)                             
-1208       | R18 | Kompenzace-VYP při nízké tepl. AT| -150   | 0xFF6A  | 0.1     | -15.0 °C          | -30 .. R17 (Výchozí: -30.0)        | int16 signed (/10 °C)                      
-1209       | R19 | Max. cílová teplota při nízké AT | 450    | 0x01C2  | 0.1     | 45.0 °C           | 20 .. 60 °C (Výchozí: 45.0)        | int16 (/10 °C)                             
-1210       | R20 | Kompenzace-ZAP při vysoké tepl AT| 550    | 0x0226  | 0.1     | 55.0 °C           | 10 .. R21 (Výchozí: 55.0)          | int16 (/10 °C)                             
-1211       | R21 | Kompenzace-VYP při vysoké tepl AT| 550    | 0x0226  | 0.1     | 55.0 °C           | R20 .. 60 °C (Výchozí: 55.0)       | int16 (/10 °C)                             
-1212       | R22 | Max. cílová teplota při vysoké AT| 450    | 0x01C2  | 0.1     | 45.0 °C           | 20 .. 60 °C (Výchozí: 45.0)        | int16 (/10 °C)                             
+1191       | R01 | Požadovaná teplota TUV           | 505    | 0x01F9  | 0.1     | 50.5 °C           | R06 .. R07 (Výchozí: 55.0)         | int16 (/10 °C, Krok: 0.5 °C; cílová teplota TUV T04)     
+1192       | R02 | Požadovaná teplota topení        | 220    | 0x00DC  | 0.1     | 22.0 °C           | R08 .. R09 (Výchozí: 40.0)         | int16 (/10 °C, Krok: 0.5 °C; cílová zpátečka topení T01) 
+1193       | R03 | Požadovaná teplota chlazení      | 200    | 0x00C8  | 0.1     | 20.0 °C           | R10 .. R11 (Výchozí: 12.0 / SIM: 8)| int16 (/10 °C, Krok: 0.5 °C; cílová zpátečka chlaz. T01) 
+1194       | R04 | Diference návratu po spuštění    | 30     | 0x001E  | 0.1     | 3.0 °C            | 0.5 .. 10 °C (Výchozí: 2.0/5.0)    | int16 (/10 °C, Zapínací diference ze stavu pohotovosti)  
+1195       | R05 | Teplotní diference pohotovosti   | 30     | 0x001E  | 0.1     | 3.0 °C            | 0 .. 10 °C (Výchozí: 2.0/5.0)      | int16 (/10 °C, Vypínací diference za žádanou teplotou)   
+1196       | R06 | Min. požadovaná teplota TUV      | 400    | 0x0190  | 0.1     | 40.0 °C           | 0 .. R07 (Výchozí: 40.0)           | int16 (/10 °C, Min. žádaná teplota nádrže TUV)           
+1197       | R07 | Max. požadovaná teplota TUV      | 650    | 0x028A  | 0.1     | 65.0 °C           | R06 .. 65 °C (Výchozí: 65.0)       | int16 (/10 °C, Max. žádaná teplota nádrže TUV)           
+1198       | R08 | Min. požadovaná teplota topení   | 200    | 0x00C8  | 0.1     | 20.0 °C           | 20 .. 30 °C (Výchozí: 30.0)        | int16 (/10 °C, Min. žádaná zpátečka topení T01)          
+1199       | R09 | Max. požadovaná teplota topení   | 500    | 0x01F4  | 0.1     | 50.0 °C           | 30 .. 60 °C (Výchozí: 50.0)        | int16 (/10 °C, Max. žádaná zpátečka topení T01)          
+1200       | R10 | Min. požadovaná teplota chlazení | 120    | 0x0078  | 0.1     | 12.0 °C           | 8 .. 20 °C (Výchozí: 12.0 / SIM: 8)| int16 (/10 °C, Min. žádaná zpátečka chlazení T01)        
+1201       | R11 | Max. požadovaná teplota chlazení | 200    | 0x00C8  | 0.1     | 20.0 °C           | 20 .. 30 °C (Výchozí: 20.0)        | int16 (/10 °C, Max. žádaná zpátečka chlazení T01)        
+1202       | R12 | Režim elektrického dohřevu       | 0      | 0x0000  | 1       | Nepoužito         | 0 .. 2 (Výchozí: 0 / Nepoužito)    | enum: 0=Nepoužito, 1=Potrubí (interní), 2=Nádrž (externí)
+1203       | R13 | Diference spuštění el. dohřevu   | 50     | 0x0032  | 0.1     | 5.0 °C            | 0.5 .. 10 °C (Výchozí: 5.0)        | int16 (/10 °C, Sepne při poklesu T pod Žádaná - R13)     
+1204       | R14 | Venkovní teplota spuštění el.doh.| 20     | 0x0014  | 0.1     | 2.0 °C            | -10 .. 30 °C (Výchozí: 2.0 / CZ: 5)| int16 (/10 °C, Dohřev povolen pod venkovní T07 < R14)    
+1205       | R15 | Zpoždění elektrického dohřevu    | 45     | 0x002D  | 1       | 45 min            | 0 .. 60 min (Výchozí: 30)          | uint16 (Minuty zpoždění při R16 <= T07 < R14)            
+1206       | R16 | Okamžité spuštění el. dohřevu AT | -50    | 0xFFCE  | 0.1     | -5.0 °C           | -30 .. 20 °C (Výchozí: -5 / CZ: 2) | int16 signed (/10 °C, Okamžitý start dohřevu pod R16)    
+1207       | R17 | Kompenzace-ZAP při nízké tepl. AT| 0      | 0x0000  | 0.1     | 0.0 °C            | R18 .. 0 °C (Výchozí: 0 / CZ: -30) | int16 (/10 °C, Počátek nízkotepl. kompenzace; viz 6.7)   
+1208       | R18 | Kompenzace-VYP při nízké tepl. AT| -150   | 0xFF6A  | 0.1     | -15.0 °C          | -30 .. R17 (Výchozí: -15 / CZ: -30)| int16 signed (/10 °C, Konec nízkotepl. kompenz.; viz 6.7)
+1209       | R19 | Max. cílová teplota při nízké AT | 450    | 0x01C2  | 0.1     | 45.0 °C           | 20 .. 60 °C (Výchozí: 45.0)        | int16 (/10 °C, Cílový strop vody při R18; viz kap. 6.7)  
+1210       | R20 | Kompenzace-ZAP při vysoké tepl AT| 550    | 0x0226  | 0.1     | 55.0 °C           | 10 .. R21 (Výchozí: 55.0)          | int16 (/10 °C, Počátek vysokotepl. kompenzace; viz 6.7)  
+1211       | R21 | Kompenzace-VYP při vysoké tepl AT| 550    | 0x0226  | 0.1     | 55.0 °C           | R20 .. 60 °C (Výchozí: 55.0)       | int16 (/10 °C, Konec vysokotepl. kompenzace; viz 6.7)    
+1212       | R22 | Max. cílová teplota při vysoké AT| 450    | 0x01C2  | 0.1     | 45.0 °C           | 20 .. 60 °C (Výchozí: 45.0)        | int16 (/10 °C, Cílový strop vody při R21; viz kap. 6.7)  
 1213..1254 | -   | Rezervováno                      | 0      | 0x0000  | 1       | 0                 | -                                  | uint16 (Reg 1213 až 1254)                  
 1255       | T01 | Povolení časovače 1 (ZAP)        | 1      | 0x0001  | 1       | Zapnuto (Aktivní) | 0 .. 1 (Výchozí: 0 / Vypnuto)      | enum: 0=Vypnuto, 1=Zapnuto                 
 1256       | T02 | Časovač 1 (ZAP) - Hodina         | 16     | 0x0010  | 1       | 16                | 0 .. 23 h (Výchozí: 0)             | uint16 (Hodina 0-23)                       
@@ -359,71 +371,138 @@ Reg  | Modbus Hex | Blok (Příznak) | Uživatelský název           | Povolen�
 
 
 ================================================================================
-6. ŘÍDICÍ PROVOZNÍ LOGIKA A BEZPEČNOSTNÍ LIMITY (DLE MANUÁLU)
+6. ŘÍDICÍ PROVOZNÍ LOGIKA A BEZPEČNOSTNÍ LIMITY (IAW2-0620_1.pdf & MANUÁL)
 ================================================================================
 
-6.1 Protimrazová ochrana (Parametry A01..A04):
-- Režim chlazení: Po spuštění kompresoru je monitorována teplota výstupní vody T02.
-  Pokud T02 < A01 (výchozí 5.0 °C) NEBO tlak sání < A02 (výchozí 2.0 bar) po dobu 10 s,
-  jednotka přechází do protimrazové ochrany (po 5 minutách chodu kompresoru).
-- Režim topení / TUV: Pokud T02 < T01 - 2.0 °C A ZÁROVEŇ T02 < A01 (5.0 °C), jednotka
-  přechází do protimrazové ochrany.
-- Reakce ochrany: Jednotka zastaví kompresor, stav 4cestného ventilu zůstává nezměněn,
-  oběhové čerpadlo vody TRVALE BĚŽÍ.
-- Automatický reset: Jakmile T02 > A01 + A03 (výchozí 5.0 + 2.0 = 7.0 °C) NEBO tlak sání
-  stoupne zpět na >= A02.
-- Ruční zablokování (Lockout): Pokud ochrana proti zamrznutí sepne více než 3krát během
-  30 minut, automatický restart je zablokován (vyžaduje ruční servisní reset).
-- Odstavení při nízké venkovní teplotě (A04): Pokud je venkovní teplota T07 < A04
-  (výchozí -20.0 °C), jednotka nespustí kompresor tepelného čerpadla. (Nezabraňuje běhu
-  pomocného elektrokotle; pokud elektrokotel běží, čerpadlo musí běžet). Provoz se obnoví,
-  jakmile T07 > A04 + 2.0 °C.
+6.1 Bezpečnostní a protimrazové ochrany (Parametry A01..A06):
+- Protimrazová ochrana (A01..A03):
+  * Režim chlazení: Po startu kompresoru se sleduje výstupní teplota vody T02 (sací tlak T08 se
+    začíná vyhodnocovat po 5 minutách chodu kompresoru). Pokud T02 <= A01 (výchozí 5.0 °C) NEBO
+    sací tlak <= A02 (výchozí 2.0 bar / SIM 0.0 bar) po dobu 10 s, jednotka přejde do protimrazové
+    ochrany (E19).
+  * Režim topení / TUV: Pokud T02 <= T01 - 2.0 °C A ZÁROVEŇ T02 <= A01 (5.0 °C), jednotka přejde
+    do protimrazové ochrany (E19).
+  * Reakce ochrany: Kompresor zastaví, 4cestný ventil nemění polohu, oběhové čerpadlo DÁLE BĚŽÍ.
+  * Automatický reset: Obnoví provoz při T02 >= A01 + A03 (výchozí 5.0 + 2.0 = 7.0 °C) NEBO při
+    návratu sacího tlaku na >= A02.
+  * Zablokování po 3 vybaveních (Lockout): Pokud ochrana sepne > 3krát během 30 minut, automatický
+    restart je zablokován (eskaluje na alarm E171 3+; vyžaduje ruční reset).
+- Odstavení při nízké venkovní teplotě (A04):
+  * Při venkovní teplotě T07 < A04 (výchozí -20.0 °C) kompresor nenaběhne (ochrana TP Low AT),
+    primární zimní ochrana však zůstává aktivní. Přídavný elektrický dohřev NENÍ blokován (pokud
+    běží dohřev, musí běžet i oběhové čerpadlo). Provoz se obnoví při T07 > A04 + 2.0 °C.
+- Ochrana vysoké teploty výtlaku (A05):
+  * Hlídaná po uplynutí 5 minut od startu kompresoru. Překročí-li teplota výtlaku T03 > A05
+    (výchozí 110.0 °C), kompresor zastaví (P182: při 1./2. výskytu bez alarmu, při >= 3 výskytech
+    za 30 min trvalý 3+ Alarm).
+  * Automatické obnovení: Jednotka znovu nastartuje po zchlazení T03 < A05 - 25.0 °C (< 85.0 °C).
+- Ovládání sprchového / vstřikovacího ventilu kondenzátoru (A06):
+  * Výhradně v režimu Chlazení otevře ventil O08 při T07 >= A06 (výchozí 35.0 °C) a uzavře jej
+    při T07 <= A06 - 2.0 °C. V režimu Topení ani Odmrazování se nikdy neotevírá.
 
-6.2 Logika řízení odmrazování (Parametry D01..D11):
+6.2 Logika řízení odmrazování a mimořádná ukončení (Parametry D01..D11):
 - Zahájení odmrazování:
-  1. Kontrola začíná 1 minutu po spuštění kompresoru. Pokud tlak sání < D05 (klouzavý
-     spodní limit tlaku, výchozí 5.3 bar / -12 °C), začne odpočet cyklu odmrazování.
-  2. Při poruše snímače tlaku se automaticky uplatní časový cyklus odmrazování D03
-     (výchozí 45 min) s délkou trvání D04 (výchozí 8 min).
-- Průběh cyklu odmrazování:
-  (A) Kompresor zpomalí na 30 Hz.
-  (B) V čase 55 s se zastaví motor ventilátoru a 4cestný ventil přestaví směr.
-  (C) V čase 60 s (+5 s) kompresor zrychlí na odmrazovací frekvenci D11 (výchozí 70 Hz).
-  (D) Pokud je D10 = 1, elektrický dohřev se během odmrazování nuceně zapne.
-- Ukončení odmrazování:
-  Běžné ukončení nastane, když tlak výtlaku T09 > D02 (výchozí 25 bar / 41 °C) A ZÁROVEŇ
-  teplota výparníku T06 > D01 (výchozí 13.0 °C), NEBO po uplynutí maximální doby D04
-  (výchozí 8 min). Jednotka zpomalí na 30 Hz, přepne 4cestný ventil zpět, po 55 s
-  rozběhne ventilátor a zvýší frekvenci.
+  1. Kontrola začíná 1 minutu po startu kompresoru. Klesne-li sací tlak T08 <= D05 (příp. pod
+     klouzavý práh interpolovaný mezi body (D08, D06) a (D07, D05) při D09 = 1), spustí se časovač
+     a po překročení minimální doby cyklu D03 (výchozí 45 min) jednotka zahájí odmrazování.
+  2. Při poruše snímače sacího tlaku T08 (PP2) přejde jednotka na pevný časový cyklus D03
+     (výchozí 45 min) s délkou odmrazování D04 (výchozí 8 min).
+  3. V režimu TUV využívá jednotka pro odmrazování teplo z okruhu nádrže TUV.
+- Sekvence vstupu a výstupu z odmrazování:
+  * Vstup: (a) Kompresor zpomalí na 30 Hz (spustí se časování); (b) v 55 s zastaví ventilátor
+    a přepne 4cestný ventil O03; (c) v 60 s (+5 s) zrychlí kompresor na D11 (výchozí 70 Hz).
+    Při D10 = 1 se na dobu odmrazování zapne el. dohřev a po skončení se vrátí do původního stavu
+    (při D10 = 0 si el. dohřev ponechá původní stav).
+  * Řádné ukončení: Vyžaduje SOUČASNĚ výtlačný tlak T09 >= D02 (výchozí 25.0 bar / 41 °C) A teplotu
+    výparníku T06 >= D01 (výchozí 13.0 °C), NEBO vypršení maximální doby D04 (výchozí 8 min).
+  * Návrat po odmrazování: (a) Kompresor klesne na 30 Hz; (b) ventilátor stojí a v 55 s se 4cestný
+    ventil vrátí zpět; (c) po +5 s vyjede kompresor na startovací frekvenci a drží ji 3 minuty,
+    než obnoví automatické vyhodnocování teploty vstupní vody.
+- Mimořádné stavy při odmrazování (IAW2-0620_1.pdf str. 38):
+  1. Vypnutí jednotky během odmrazování: Jednotka dokončí probíhající odmrazování až do konce.
+  2. Rozepnutí HP spínače (S01) při odmrazování: Okamžitě ukončí odmrazování.
+  3. Rozepnutí průtokového spínače (S03) při odmrazování: Okamžitě odstaví jednotku do ochrany (E032).
+  4. Rozepnutí LP spínače (S02) při odmrazování: Porucha je maskována a odmrazování pokračuje.
+  5. Přehřátí výtlaku (T03 > A05) nebo protimrazová ochrana při odmrazování: Odstaví jednotku.
 
-6.3 Řízení elektronického expanzního ventilu (Parametry E01..E20):
+6.3 Řízení otáček ventilátoru a tichého režimu (Parametry F01..F15 a Fast Mute):
+- Předstih a doběh: V běžném topení i chlazení spíná ventilátor o 10 s dříve než kompresor
+  a vypíná o 30 s později po zastavení kompresoru.
+- Tlaková modulace otáček (pokud F09 = 0 a není aktivní tichý režim):
+  * Topení: Plynule řídí mezi F02 (Min, 300 rpm) při sacím tlaku >= F04 (11.0 bar) a F01
+    (Max, 1050/800 rpm) při sacím tlaku <= F03 (3.0/4.0 bar).
+  * Chlazení: Plynule řídí mezi F06 (Min, 300 rpm) při tlaku výtlaku <= F08 (15.0/20.0 bar)
+    a F05 (Max, 1050/550 rpm) při tlaku výtlaku >= F07 (33.0/28.0 bar).
+  * Ruční otáčky: Pokud F09 != 0, ventilátor běží pevně na otáčkách F09.
+- Pravidla tichého režimu Mute (IAW2-0620_1.pdf str. 39):
+  1. Rychlý tichý režim Fast Mute (Reg 1074 = 1): Omezí otáčky ventilátoru na F13 (výchozí 600 rpm,
+     N8A 450 rpm) a automaticky skončí po 8 hodinách. Ruční zapnutí/vypnutí Fast Mute během
+     aktivního časového tichého režimu zruší časový tichý režim.
+  2. Časový tichý režim Timer Mute (F10 = 1): Aktivní v okně [F11, F12) (včetně počáteční hodiny F11,
+     bez koncové hodiny F12; doplněno minutami v Reg 1261/1262; časy se nesmí shodovat). V okně běží
+     ventilátor dle F13, mimo okno dle sacího/výtlačného tlaku.
+  3. Bezpečnostní zrušení při HP/LP poruše: Dojde-li během tichého režimu k vybavení vysokotlaké
+     (E11) nebo nízkotlaké (E12) ochrany:
+     - Fast Mute se automaticky ukončí;
+     - Timer Mute (F10) se TRVALE deaktivuje až do odpojení a opětného připojení síťového napájení!
+
+6.4 Řízení elektronického expanzního ventilu (Parametry E01..E20):
 - Start kompresoru: EEV drží počáteční polohu po dobu prvních 3 minut.
-  Počáteční kroky pro topení = E05 (výchozí 350 N), pokud je venkovní teplota T07 >= 0 °C,
-  nebo E05 + 50 N, pokud je T07 < 0 °C.
-- Po 3 minutách přebírá řízení automatická PID regulace cílící na přehřátí E02 (výchozí 5.0 °C)
-  a přehřátí pro chlazení E11 (výchozí 6.0 °C).
-- Zastavení jednotky: EEV se otevře na 480 kroků na dobu 2 minut a poté se zcela uzavře na 0 kroků.
-- Po odmrazení: EEV se vrátí do výchozí polohy na 3 minuty před opětovnou aktivací PID regulace.
+  Počáteční kroky pro topení = E05 (výchozí 350 N), pokud T07 >= 0 °C, nebo E05 + 50 N při T07 < 0 °C.
+- Provozní PID a dolní doraz: Po 3 minutách řídí automatický 15s PID regulátor na cílové přehřátí
+  E02 (+ E03 + E04 pod 0 °C) v topení a E11 v chlazení, vždy nad provozním dolním dorazem E09.
+- Zastavení jednotky: EEV se otevře na 480 kroků na 2 minuty a poté se zcela uzavře na 0 kroků.
+- Po odmrazení: EEV se vrátí do počáteční polohy na 3 minuty před opětovnou aktivací PID regulace.
 
-6.4 Spínání oběhového čerpadla vody (Parametry P01..P05):
-- Předstih a doběh: Čerpadlo se spustí nejméně P04 (výchozí 1 min) před startem kompresoru
-  a dobíhá ještě 2 minuty po zastavení kompresoru.
-- Kontrola průtokového spínače: Řídicí jednotka začne sledovat spínač průtoku S03 po uplynutí
-  času P04 - 10 s. Teprve po nepřetržitém sepnutí spínače po dobu 10 s je kompresoru povolen start.
+6.5 Spínání oběhového čerpadla vody (Parametry P01..P05):
+- Předstih, odmrazování a doběh: V režimech chlazení, topení i el. dohřevu spíná čerpadlo nejméně
+  o P04 (výchozí 1 min, N8A 3 min) dříve než kompresor, běží nepřetržitě po celou dobu odmrazování
+  a vypíná 2 minuty po zastavení kompresoru.
+- Kontrola průtokového spínače: Řídicí deska začíná kontrolovat spínač průtoku S03 v čase P04 - 10 s.
+  Po nepřetržitém sepnutí S03 po dobu 10 po sobě jdoucích sekund je povolen start kompresoru.
 - Provozní režimy (P01):
-  * 0 = Běžný (trvalý nepřetržitý běh čerpadla)
-  * 1 = Speciální (vázaný na chod kompresoru + předstih a doběh)
-  * 2 = Intervalový (cyklický interval P02 s dobou chodu P03)
+  * 0 = Ordinary / Always On (trvalý nepřetržitý běh čerpadla)
+  * 1 = Special / With Compressor (běh při požadavku + předstih P04 a 2min doběh)
+  * 2 = Interval (pulzní cirkulace v pohotovosti: chod P03 min každých P02 min)
 
-6.5 Ekvitermní topné křivky (Parametry R17..R22):
-- Křivka pro nízké venkovní teploty:
-  * R17 = Kompenzace-ZAP při nízké AT (Výchozí 0.0 °C nebo -30.0 °C)
-  * R18 = Kompenzace-VYP při nízké AT (Výchozí -30.0 °C)
-  * R19 = Maximální cílová teplota kompenzace při nízké AT (Výchozí 45.0 °C)
-- Křivka pro vysoké venkovní teploty:
-  * R20 = Kompenzace-ZAP při vysoké AT (Výchozí 55.0 °C)
-  * R21 = Kompenzace-VYP při vysoké AT (Výchozí 55.0 °C)
-  * R22 = Maximální cílová teplota kompenzace při vysoké AT (Výchozí 45.0 °C)
+6.6 Hystereze teplot, 3min ochrana kompresoru a spínání el. dohřevu (Parametry R01..R16):
+- Hystereze žádaných teplot vody a TUV (IAW2-0620_1.pdf str. 41):
+  * Ohřev TUV (R01): Řízen dle čidla nádrže T04. Spíná při T04 < R01 - R04; vypíná při T04 >= R01 + R05.
+  * Vytápění (R02): Řízeno výhradně dle teploty vratné/vstupní vody T01 (NIKOLIV výstupní T02).
+    Spíná při T01 < R02 - R04; vypíná při T01 >= R02 + R05.
+  * Chlazení (R03): Řízeno dle teploty vratné/vstupní vody T01. Spíná při T01 > R03 + R04;
+    vypíná při T01 <= R03 - R05.
+- 3minutová ochrana kompresoru proti cyklování (IAW2-0620_1.pdf str. 41):
+  * Minimální doba chodu (3 min): Při dosažení žádané teploty může kompresor vypnout nejdříve po
+    3 minutách chodu (neplatí pro změnu režimu, ochranné odstavení ani ruční vypnutí).
+  * Minimální doba klidu (3 min): Po vypnutí může kompresor znovu nastartovat nejdříve po 3 minutách
+    (platí bezpodmínečně za všech provozních stavů).
+- Logika spínání přídavného elektrického dohřevu (R12..R16 a H14, IAW2-0620_1.pdf str. 12, 35-36):
+  * Volba režimu (R12): 0 = Nepoužito (tlačítko Fast Heating H14 na LCD je šedé a neaktivní),
+    1 = Potrubí topení (interní patrona), 2 = Nádrž TUV (externí těleso). Blokováno též v Chlazení.
+  * Teplotní diference (R13): Dohřev spíná při poklesu řízené teploty pod (Žádaná - R13) (výchozí 5 °C).
+  * Povolení a zpoždění dle venkovní teploty T07 (R14..R16):
+    - T07 >= R14 (výchozí 2.0 °C dle IAW2-0620_1.pdf): Automatický el. dohřev není povolen.
+    - R16 <= T07 < R14 (např. -5.0 °C <= T07 < 2.0 °C): Dohřev se sepne po prodlevě R15 (30 min).
+    - T07 < R16 (výchozí -5.0 °C dle IAW2-0620_1.pdf): Dohřev spíná okamžitě bez prodlevy R15.
+
+6.7 Popis Outdoor Reset (ODR) v manuálu vs. ověřené chování firmwaru PC8002 (Parametry R17..R22):
+- Popis v OEM tabulce parametrů (IAW2-0620_1.pdf str. 36):
+  * R17 (Compensation-ON Low AT, výchozí 0.0 °C)   : Počátek venkovní kompenzace ODR pro topení (horní bod křivky)
+  * R18 (Compensation-OFF Low AT, výchozí -15.0 °C): Konec venkovní kompenzace ODR pro topení (dolní bod křivky)
+  * R19 (Low-AT Max-Compensation Aim, výchozí 45 °C): Max. teplota vody / cílová zpátečka na konci křivky v topení
+  * R20 (Compensation-ON High AT, výchozí 55.0 °C) : Počátek venkovní kompenzace při vysoké AT (chlazení)
+  * R21 (Compensation-OFF High AT, výchozí 55.0 °C): Konec venkovní kompenzace při vysoké AT (chlazení)
+  * R22 (High-AT Max-Compensation Aim, výchozí 45 °C): Cílová teplota vody na konci vysokotepl. křivky (rozsah 20..60 °C)
+- Empiricky ověřené chování firmwaru Nordline N8A (PC8002 / 35005-310738, model H11 = 17):
+  * Ve firmwaru Nordline N8A registry R17..R22 NEZVYŠUJÍ nízkoteplotní požadavek topení (R02 < R19)
+    při poklesu venkovní teploty (ověřeno při T07 = -9.9 °C s R02 = 26.5 °C, R17 = 0.0 °C,
+    R18 = -15.0 °C, R19 = 45.0 °C: vypínací mez zpátečky zůstala přesně R02 + R05 = 29.5 °C).
+  * Registry R17..R22 fungují jako ochranný strop kompresoru (Envelope Rollback / omezení maxima)
+    proti přehřátí výtlaku (A05) a vysokotlakým poruchám (E11) v extrémních venkovních podmínkách:
+    - Klesá-li T07 od R17 (0 °C) k R18 (-15 °C), jakákoliv žádaná teplota NAD R19 (např. TUV
+      R01 = 50.5 °C nebo radiátory R02 = 50.0 °C) se lineárně omezuje směrem dolů ke stropu R19 (45.0 °C).
+    - Symetricky R20..R22 snižuje cílovou teplotu > R22 směrem k 45.0 °C při T07 kolem 55.0 °C.
 
 
 ================================================================================
@@ -454,28 +533,33 @@ ID  | Svorka   | Název spínače                    | Bit registru Modbus | Log
 S01 | AI/DI 23 | Spínač vysokého tlaku (HP)       | Reg 2034 Bit 0      | 0 = Sepnuto (OK), 1 = Rozepnuto (Porucha)
 S02 | AI/DI 24 | Spínač nízkého tlaku (LP)        | Reg 2034 Bit 1      | 0 = Sepnuto (OK), 1 = Rozepnuto (Porucha)
 S03 | AI/DI 25 | Průtokový spínač vody (Flow)     | Reg 2034 Bit 2      | 0 = Sepnuto (Průtok OK), 1 = Bez průtoku
-S04 | AI/DI 26 | Nouzový / dálkový spínač ON/OFF  | Reg 2034 Bit 3      | 0 = Sepnuto (Chod), 1 = Rozepnuto (Stop)
-S05 | AI/DI 27 | Přepínač režimu (Topení/Chlazení)| Reg 2034 Bit 4      | 0 = Sepnuto (Topení), 1 = Rozepnuto(Chl)
-S06 | -        | Rezervováno                      | Reg 2034 Bit 5      | -                                       
+S04 | AI/DI 26 | Nouzový / dálkový spínač ON/OFF  | Reg 2034 Bit 3      | 0 = Sepnuto (Chod), 1 = Rozepnuto (Stop) *SUCHÝ
+S05 | AI/DI 27 | Přepínač režimu (Topení/Chlazení)| Reg 2034 Bit 4      | 0 = Sepnuto (Topení), 1 = Rozepnuto(Chl) *SUCHÝ
+S06 | -        | Rezervováno (Master/Slave DI 06) | Reg 2034 Bit 5      | -                                       
 S07 | AI/DI 29 | Ochrana přetížení elektrokotle   | Reg 2034 Bit 6      | 0 = Sepnuto (OK), 1 = Rozepnuto (Vybav.)
 S08 | -        | Rezervováno                      | Reg 2034 Bit 7      | -                                       
 
+[VÝSTRAHA - IAW2-0620_1.pdf str. 30-31]: Vstupy dálkového zapnutí/vypnutí (S04 / DI 04) a dálkového
+přepnutí Topení/Chlazení (S05 / DI 05, aktivní při H02 = 1 Slave / vodičové řízení) jsou určeny VÝHRADNĚ
+PRO BEZNAPĚŤOVÉ (SUCHÉ) KONTAKTY RELÉ. Přivedení jakéhokoliv napětí na tyto svorky okamžitě zničí
+hlavní řídicí desku PC8002.
+
 Registr aktivního chybového kódu:
 - Registr 2085 (Bajtové offsety 175-176) obsahuje aktivní číselný kód chyby/alarmu 
-  při výskytu jakékoli poruchy (např. E11, E12, E032, F01..F26).
+  při výskytu jakékoli poruchy (např. E11, E12, E032, F00..F26).
 
-7.3 Analogové senzory teploty a tlaku:
-ID  | Svorka   | Název senzoru                      | Typ senzoru / Křivka   | Modbus Reg | Měřítko 
-----+----------+------------------------------------+------------------------+------------+---------
-T01 | AI/DI 01 | Teplota vstupní vody               | NTC 5kΩ @ 25°C         | Reg 2045   | 0.1 °C  
-T02 | AI/DI 02 | Teplota výstupní vody              | NTC 5kΩ @ 25°C         | Reg 2046   | 0.1 °C  
-T03 | AI/DI 03 | Teplota výtlačných plynů           | NTC 50kΩ @ 25°C        | Reg 2047   | 0.1 °C  
-T04 | AI/DI 08 | Teplota v nádrži TUV / bojleru     | NTC 10kΩ @ 25°C        | Reg 2048   | 0.1 °C  
-T05 | AI/DI 05 | Teplota nasávaných plynů           | NTC 5kΩ @ 25°C         | Reg 2049   | 0.1 °C  
-T06 | AI/DI 06 | Teplota výparníku                  | NTC 5kΩ @ 25°C         | Reg 2050   | 0.1 °C  
-T07 | AI/DI 07 | Teplota venkovního okolí           | NTC 5kΩ @ 25°C         | Reg 2051   | 0.1 °C  
-T08 | AI/DI 21 | Snímač nízkého tlaku sání (LP)     | Poměrový (0-20 bar)    | Reg 2052   | 0.1 bar 
-T09 | AI/DI 22 | Snímač vysokého tlaku výtlaku (HP) | Poměrový (0-50 bar)    | Reg 2053   | 0.1 bar 
+7.3 Analogové senzory teploty a tlaku (řídicí funkce dle IAW2-0620_1.pdf str. 33):
+ID  | Svorka   | Název senzoru                      | Typ senzoru / Křivka   | Modbus Reg | Měřítko | Hlavní řídicí funkce v regulaci
+----+----------+------------------------------------+------------------------+------------+---------+---------------------------------------------------
+T01 | AI/DI 01 | Teplota vstupní vody               | NTC 5kΩ @ 25°C         | Reg 2045   | 0.1 °C  | Start kompresoru a el. dohřevu, PID Hz, nezámrz
+T02 | AI/DI 02 | Teplota výstupní vody              | NTC 5kΩ @ 25°C         | Reg 2046   | 0.1 °C  | Zobrazení výstupní vody a primární nezámrzná ochr.
+T03 | AI/DI 03 | Teplota výtlačných plynů           | NTC 50kΩ @ 25°C        | Reg 2047   | 0.1 °C  | Ochrana vysoké teploty výtlaku (A05) a řízení EEV
+T04 | AI/DI 08 | Teplota v nádrži TUV / bojleru     | NTC 10kΩ @ 25°C        | Reg 2048   | 0.1 °C  | Spínání kompresoru a el. dohřevu pro ohřev TUV
+T05 | AI/DI 05 | Teplota nasávaných plynů           | NTC 5kΩ @ 25°C         | Reg 2049   | 0.1 °C  | Výpočet přehřátí sání a PID regulace ventilu EEV
+T06 | AI/DI 06 | Teplota výparníku                  | NTC 5kΩ @ 25°C         | Reg 2050   | 0.1 °C  | Ukončení odmrazování (D01) a řízení EEV
+T07 | AI/DI 07 | Teplota venkovního okolí           | NTC 5kΩ @ 25°C         | Reg 2051   | 0.1 °C  | Zimní ochrany, odstavení A04, D07/D08, R14..R22
+T08 | AI/DI 21 | Snímač nízkého tlaku sání (LP)     | Poměrový (0-20 bar)    | Reg 2052   | 0.1 bar | Přehřátí EEV (T14), otáčky vent. (F03/F04), odmraz
+T09 | AI/DI 22 | Snímač vysokého tlaku výtlaku (HP) | Poměrový (0-50 bar)    | Reg 2053   | 0.1 bar | Přehřátí výtlaku (T15), vent. (F07/F08), mez D02
 
 7.4 Telemetrie invertoru, elektrických veličin a ventilátoru:
 ID  | Název parametru                 | Popis / Subsystém                        | Modbus Reg | Měřítko / Jedn.
@@ -496,77 +580,82 @@ T22 | Cílové otáčky ventilátoru       | Požadované otáčky ventilátoru 
 
 
 ================================================================================
-8. KOMPLETNÍ MATICE CHYBOVÝCH KÓDŮ A ALARMŮ (DLE SERVISNÍHO MANUÁLU)
+8. KOMPLETNÍ MATICE CHYBOVÝCH KÓDŮ A ALARMŮ (IAW2-0620_1.pdf str. 42-43 & MANUÁL)
 ================================================================================
-Když sepne bezpečnostní ochrana nebo komponenta vstoupí do chybového stavu,
-hlavní řídicí jednotka tepelného čerpadla zaregistruje alarm. Alarm se zobrazí na
-fyzickém LCD displeji, zaznamená se do historie poruch (obrazovka "Failure Logging",
-přístupový kód 066 / 022), odvysílá se přes telemetrii (Registr 2085 a bitové pole
-Registru 2034) a sepne výstupní relé souhrnného alarmu RO11 (Registr 2019 Bit 10).
+Při vybavení ochrany nebo poruše komponenty zapíše deska PC8002 událost do 35položkové
+energeticky nezávislé historie poruch (kód 066 / 022) a odvysílá aktivní kód v Registru 2085
+(stav spínačů v Registru 2034). Dle IAW2-0620_1.pdf str. 42-43 se poruchy dělí podle reakce
+výstrahy na displeji a alarmového relé RO11 (Registr 2019 Bit 10) do dvou tříd:
+- "Bez alarmu" (No Alarm / Varování / Auto-reset): Při 1./2. výskytu nedojde k trvalému zablokování
+  ani sepnutí alarmového stavu, případně jde o nekritické čidlo zobrazující '-.-' bez alarmu.
+- "Alarm" / "3+ Alarm": Okamžitě vyhlásí alarm na ovladači a sepne ochranný výstup RO11, NEBO
+  eskaluje ze stavu "Bez alarmu" na trvalý "Alarm" s ručním resetem při >= 3 výskytech za 30 minut
+  (E11, E04, E032, P182 a E19 -> E171).
 
 --------------------------------------------------------------------------------
 8.1 Kódy poruch senzorů teploty a tlaku (P-kódy a PP-kódy)
 --------------------------------------------------------------------------------
-Kód  | Subsystém / Funkce       | Popis poruchy                    | Příčina / Podmínka                  | Náprava / Odstranění závady              
------+--------------------------+----------------------------------+-------------------------------------+------------------------------------------
-P01  | Vodní okruh (Vstup)      | Porucha čidla vstupní vody       | Čidlo poškozené, přerušené, zkrat   | Zkontrolovat / vyměnit čidlo T01 (NTC 5k)
-P02  | Vodní okruh (Výstup)     | Porucha čidla výstupní vody      | Čidlo poškozené, přerušené, zkrat   | Zkontrolovat / vyměnit čidlo T02 (NTC 5k)
-P03  | Vodní okruh (Nádrž TUV)  | Čidlo teploty v nádrži TUV       | Čidlo poškozené, přerušené, zkrat   | Zkontrolovat / vyměnit čidlo T04 (NTC 10k)
-P04  | Okolí (Venkovní)         | Čidlo venkovní teploty okolí     | Čidlo poškozené, přerušené, zkrat   | Zkontrolovat / vyměnit čidlo T07 (NTC 5k)
-P17  | Chladivo (Sání)          | Porucha čidla teploty sání plynů | Čidlo poškozené, přerušené, zkrat   | Zkontrolovat / vyměnit čidlo T05 (NTC 5k)
-P153 | Chladivo (Výparník)      | Čidlo teploty výparníku          | Čidlo poškozené, přerušené, zkrat   | Zkontrolovat / vyměnit čidlo T06 (NTC 5k)
-P181 | Chladivo (Výtlak)        | Porucha čidla teploty výtlaku    | Čidlo poškozené, přerušené, zkrat   | Zkontrolovat / vyměnit čidlo T03 (NTC 50k)
-P182 | Chladivo (Přehřátí)      | Porucha čidla přehřátí výtlaku   | Čidlo poškozené, přerušené, zkrat   | Zkontrolovat / vyměnit čidlo T03         
-PP1  | Tlak (Vysokotlaká strana)| Čidlo vysokého tlaku na výtlaku  | Tlakový převodník vadný/přerušený   | Zkontrolovat / vyměnit snímač T09 (0-50b)
-PP2  | Tlak (Nízkotlaká strana) | Čidlo nízkého tlaku na sání      | Tlakový převodník vadný/přerušený   | Zkontrolovat / vyměnit snímač T08 (0-20b)
+Kód  | Subsystém / Čidlo        | Popis poruchy                    | Třída alarmu    | Chování LCD ovladače a regulace (IAW2-0620_1.pdf str. 42)
+-----+--------------------------+----------------------------------+-----------------+----------------------------------------------------------------------
+P01  | Vstupní voda (T01, 5k)   | Porucha čidla vstupní vody       | Alarm           | Ovladač hlásí alarm; vstupní voda ukazuje '-.-' na hl./stav./křivce
+P02  | Výstupní voda (T02, 5k)  | Porucha čidla výstupní vody      | Bez alarmu      | Nevyhlásí alarm; výstupní voda ukazuje '-.-' na hl./stav./křivce
+P03  | Nádrž TUV (T04, 10k)     | Porucha čidla teploty nádrže TUV | Alarm           | Ovladač hlásí alarm; teplota nádrže ukazuje '-.-' na hl. a stavu
+P04  | Venkovní okolí (T07, 5k) | Porucha čidla venkovní teploty   | Alarm           | Ovladač hlásí alarm; venkovní teplota ukazuje '-.-' ve stavu
+P17  | Sání chladiva (T05, 5k)  | Porucha čidla teploty sání       | Bez alarmu      | Nevyhlásí alarm; teplota sání ukazuje '-.-' ve stavu
+P153 | Výparník (T06, 5k)       | Porucha čidla teploty výparníku  | Bez alarmu      | Nevyhlásí alarm; teplota výparníku ukazuje '-.-' ve stavu
+P181 | Výtlak (T03, 50k)        | Porucha čidla teploty výtlaku    | Alarm           | Ovladač hlásí alarm; teplota výtlaku ukazuje '-.-' ve stavu
+P182 | Přehřátí výtlaku (A05)   | Ochrana vysoké teploty výtlaku   | Bez al. -> 3+   | T03 > A05 (110 °C); auto-reset < A05-25 °C; 3+ výskyty = Alarm
+PP1  | Vysoký tlak (T09)        | Porucha snímače tlaku výtlaku    | Bez alarmu      | Nevyhlásí alarm; tlak výtlaku ukazuje '-.-' ve stavu
+PP2  | Nízký tlak (T08)         | Porucha snímače tlaku sání       | Bez alarmu      | Nevyhlásí alarm; sací tlak '-.-'; přechod na časové odmraz. D03
 
 --------------------------------------------------------------------------------
-8.2 Bezpečnostní a provozní ochranné kódy systému (E-kódy)
+8.2 Bezpečnostní a provozní ochranné kódy systému (E-kódy a ventilátory)
 --------------------------------------------------------------------------------
-Kód  | Subsystém / Funkce          | Popis poruchy                    | Příčina / Podmínka                  | Náprava / Odstranění závady         
------+-----------------------------+----------------------------------+-------------------------------------+-------------------------------------
-TP   | Tepelná ochrana             | Ochrana nízké venkovní teploty   | Venkovní teplota T07 < A04 (-20 °C) | Auto restart, když T07 > A04 + 2 °C 
-E04  | Elektrický obvod            | Přehřátí elektrického okruhu     | Přetížení kompresoru / horký obvod  | Zkontrolovat proudové zatížení komp.
-E06  | Vodní soustava              | Nadměrný rozdíl teplot vody      | Velký rozdíl teplot mezi T01 a T02  | Zkontrolovat průtok, čerpadlo, bypass
-E08  | Komunikace                  | Komunikace deska <-> LCD displej | Závada komunikačního kabelu/vedení  | Zkontrolovat sběrnici RS-485 / spoje
-E11  | Bezpečn. spínač (Vysokotlak)| Spínač ochrany vysokého tlaku    | Rozepnut spínač vysokého tlaku S01  | Zkontrolovat chladivový okruh a S01 
-E12  | Bezpečn. spínač (Nízkotlak) | Spínač ochrany nízkého tlaku     | Rozepnut spínač nízkého tlaku S02   | Zkontrolovat chladivový okruh a S02 
-E19  | Protimrazová ochrana        | Primární protimrazová ochrana    | Nízká teplota, T02 < A01 (5 °C)     | Běží čerpadlo, reset: T02 > A01+A03 
-E29  | Protimrazová ochrana        | Sekundární protimrazová ochrana  | Kriticky nízká venkovní teplota     | Stupňovitá ochrana proti zamrznutí  
-E032 | Bezpečnost průtoku vody     | Ochrana průtokového spínače      | Průtokový spínač S03 rozepnut       | Zkontrolovat oběh vody, čerpadlo    
-E051 | Ochrana kompresoru          | Proudové přetížení kompresoru    | Nadměrný provozní proud kompresoru  | Zkontrolovat kompresor a napájení   
-E171 | Bezpečnost vodní soustavy   | Ochrana průtoku při nemrzn. rež. | Nedostatečný průtok při topení      | Zkontrolovat potrubí, ventily, filtr
-E081 | Komunikace ventilátoru      | Komunikace řízení ventilátoru    | Ztráta komunikace desky s pohonem   | Zkontrolovat kabel RS-485 k pohonu  
-F031 | Pohon ventilátoru (Motor 1) | Porucha DC motoru ventilátoru 1  | Zablokovaný rotor nebo odpojeno     | Zkontrolovat / vyměnit Motor 1      
-F032 | Pohon ventilátoru (Motor 2) | Porucha DC motoru ventilátoru 2  | Zablokovaný rotor nebo odpojeno     | Zkontrolovat / vyměnit Motor 2      
+Kód  | Subsystém / Funkce          | Popis poruchy                    | Třída alarmu    | Příčina / Eskalace a obnovení provozu
+-----+-----------------------------+----------------------------------+-----------------+------------------------------------------------------------------
+TP   | Tepelná ochrana             | Ochrana nízké venkovní teploty   | Alarm           | Venkovní T07 < A04 (-20 °C); auto-restart při T07 > A04 + 2 °C
+E04  | Elektrický dohřev           | Ochrana přehřátí el. dohřevu     | Bez al. -> 3+   | Rozepnut termostat S07; 1./2. bez alarmu, 3+ výskyty = Alarm
+E06  | Vodní soustava              | Nadměrný rozdíl teplot vody      | Ochrana         | Vysoký spád delta-T mezi T01 a T02; zkontrolovat průtok a filtr
+E08  | Komunikace                  | Porucha komunikace PCB <-> LCD   | Alarm           | Výpadek linky RS-485 mezi hlavní deskou PC8002 a LCD ovladačem
+E11  | Bezpečn. spínač (Vysokotlak)| Vysokotlaká ochrana (HP)         | Bez al. -> 3+   | Rozepnut spínač S01; 1./2. bez alarmu, 3+ výskyty = trvalý Alarm
+E12  | Bezpečn. spínač (Nízkotlak) | Nízkotlaká ochrana (LP)          | Alarm (1. i 3+) | Rozepnut spínač S02 (při odmrazování maskováno); 3+ blokace
+E19  | Protimrazová ochrana        | Primární protimrazová ochrana    | Bez alarmu      | T02 <= A01 (5 °C); čerpadlo běží; auto-reset T02 >= A01 + A03
+E29  | Protimrazová ochrana        | Sekundární protimrazová ochrana  | Alarm           | Kritický druhý stupeň zimní protimrazové ochrany
+E032 | Bezpečnost průtoku vody     | Ochrana průtokového spínače      | Bez al. -> 3+   | Spínač S03 rozepnut; 1./2. bez alarmu, 3+ výskyty = trvalý Alarm
+E051 | Ochrana kompresoru          | Nadproudové odstavení kompresoru | Alarm           | Nadměrný proud kompresoru; zkontrolovat zátěž a napájení
+E171 | Blokace protimraz. ochrany  | Zablokování po 3+ nezámrzech     | 3+ Alarm        | Protimrazová ochrana sepnula >= 3krát za 30 min (ruční reset)
+E081 | Komunikace ventilátoru      | Chyba komunikace DC ventilátoru  | Alarm           | Ztráta RS-485 komunikace s řízením DC ventilátoru (Slave 5)
+F031 | Pohon ventilátoru (Motor 1) | Porucha DC motoru ventilátoru 1  | Alarm           | Závada primárního DC motoru ventilátoru / zablokovaný rotor
+F032 | Pohon ventilátoru (Motor 2) | Porucha DC motoru ventilátoru 2  | Alarm           | Závada sekundárního DC motoru ventilátoru (při F15 = 2)
 
 --------------------------------------------------------------------------------
 8.3 Poruchové kódy invertoru a napájecího zdroje (F-kódy)
 --------------------------------------------------------------------------------
-Kód  | Subsystém / Funkce    | Popis poruchy                     | Příčina / Podmínka                  | Náprava / Odstranění závady            
------+-----------------------+-----------------------------------+-------------------------------------+----------------------------------------
-F01  | Invertor kompresoru   | Ztráta fáze / Chyba hardwaru poh. | Vadný krok/hardware pohonu kompres. | Zkontrolovat napětí a desku invertoru  
-F03  | Výkonová elektronika  | Obvod korekce účiníku (PFC)       | Vybavení PFC obvodu / spálená poj.  | Zkontrolovat pojistku a obvod PFC      
-F05  | Napájení (DC sběrnice)| Přepětí na DC meziobvodu          | Napětí DC sběrnice > mez přepětí    | Zkontrolovat vstupní AC a DC sběrnici  
-F06  | Napájení (DC sběrnice)| Podpětí na DC meziobvodu          | Napětí DC sběrnice < mez podpětí    | Zkontrolovat vstupní AC a DC sběrnici  
-F07  | Napájení (Vstup AC)   | Podpětí na vstupu AC / Nízký proud| Příliš nízké vstupní napětí         | Zkontrolovat napájecí síť AC           
-F08  | Napájení (Vstup AC)   | Nadproud na vstupu AC / Přepětí   | Příliš vysoké vstupní napětí/proud  | Zkontrolovat napájecí síť AC           
-F09  | Výkonový modul IPM    | Nadproud modulu IPM / Vzorkování  | Nadměrný proud IPM / chyba měření   | Zkontrolovat proudové obvody IPM       
-F10  | Interní sběrnice      | Chyba komunikace DSP s PFC        | Uvolněný spoj mezi DSP a PFC deskou | Zkontrolovat interní konektory         
-F11  | Mikrokontrolér        | Interní chyba komunikace DSP      | Selhání interní komunikace DSP      | Zkontrolovat desku řízení DSP          
-F12  | Komunikace            | Chyba komunikace desky invertoru  | Výpadek linky mezi invertorem a PCB | Zkontrolovat RS-485 invertoru (Slave 4)
-F13  | Výkonový modul IPM    | Odstavení z přehřátí modulu IPM   | Teplota chladiče / IPM příliš vysoká| Zkontrolovat teplovodivou pastu, proud 
-F14  | Motor kompresoru      | Slabý magnetismus kompresoru      | Oslabení magnetického toku motoru   | Zkontrolovat motor kompresoru          
-F15  | Napájení (Síť AC)     | Chybějící fáze na vstupu AC       | Výpadek fáze napájecí sítě AC       | Zkontrolovat připojení fází k síti     
-F16  | Měření proudu         | Chyba vzorkování proudu IPM       | Závada obvodu měření proudu         | Zkontrolovat měřicí obvody IPM         
-F17  | Teplotní senzor       | Čidlo teploty modulu / chladiče   | Rozepnuté / vadné čidlo chladiče    | Zkontrolovat / vyměnit čidlo chladiče  
-F20  | Výkonová elektronika  | Přehřátí výkonových spínačů IGBT  | Teplota křemíku IGBT příliš vysoká  | Zkontrolovat chlazení a zátěž          
-F21  | Proud kompresoru      | Nadproud kompresoru               | Vstupní proud kompresoru moc vysoký | Zkontrolovat mechanickou zátěž kompres.
-F22  | Celkový proud         | Celkový nadproud na vstupu AC     | Celkový proud ze sítě příliš vysoký | Zkontrolovat elektrickou zátěž jednotky
-F23  | Paměť mikrokontroléru | Chyba paměti EEPROM               | Selhání čtení/zápisu paměti MCU     | Zkontrolovat MCU / paměťový čip        
-F24  | Zabezpečení firmwaru  | Porušení ochrany zápisu EEPROM    | Chyba ochrany paměti MCU            | Zkontrolovat integritu MCU / firmwaru  
-F25  | Nízkonapěťová větev   | Nízké napětí na větvi 15V         | Větev V15V mimo rozsah 13,5V - 16,5V| Zkontrolovat pomocný 15V zdroj         
-F26  | Výkonová elektronika  | Přehřátí výkonových spínačů IGBT  | Nadměrná teplota snímače IGBT       | Zkontrolovat chlazení a zátěž          
+Kód  | Subsystém / Funkce    | Popis poruchy (dle IAW2-0620_1.pdf)      | Třída alarmu| Příčina / Podmínka a náprava
+-----+-----------------------+------------------------------------------+-------------+-------------------------------------------------------
+F00  | Výkonový modul IPM    | Nadproudové odstavení modulu IPM         | Alarm       | Hardwarová nadproudová ochrana IPM; zkontrolovat IPM
+F01  | Invertor kompresoru   | Selhání rozběhu / aktivace kompresoru    | Alarm       | Chyba startu / ztráta synchronizace / buzení fází
+F03  | Výkonová elektronika  | Porucha obvodu PFC                       | Alarm       | Porucha nebo vybavení obvodu korekce účiníku (PFC)
+F05  | Napájení (DC sběrnice)| Přepětí na DC meziobvodu                 | Alarm       | Napětí DC sběrnice překročilo horní mez
+F06  | Napájení (DC sběrnice)| Podpětí na DC meziobvodu                 | Alarm       | Napětí DC sběrnice kleslo pod dolní mez
+F07  | Napájení (Vstup AC)   | Podpětí na AC vstupu                     | Alarm       | Příliš nízké síťové střídavé napětí
+F08  | Napájení (Vstup AC)   | Přepětí na AC vstupu                     | Alarm       | Příliš vysoké síťové střídavé napětí
+F09  | Měření napětí         | Chyba vzorkování vstupního napětí        | Alarm       | Závada měřicího obvodu vstupního AC napětí invertoru
+F10  | Interní sběrnice      | Chyba komunikace mezi DSP a PFC          | Alarm       | Ztráta interní komunikace mezi procesory DSP a PFC
+F11  | Mikrokontrolér        | Chyba komunikace (DSP)                   | Alarm       | Interní selhání komunikace DSP
+F12  | Komunikace            | Chyba komunikace (deska invertoru)       | Alarm       | Výpadek RS-485 linky mezi PC8002 a invertorem (Slave 4)
+F13  | Výkonový modul IPM    | Zastavení z přehřátí modulu IPM          | Alarm       | Přehřátí chladiče / IPM modulu; zkontrolovat chlazení
+F14  | Motor kompresoru      | Varování slabého magnetismu              | Bez alarmu  | Varování oslabeného magnetického toku rotoru kompresoru
+F15  | Napájení (Síť AC)     | Chybějící fáze vstupního napětí          | Alarm       | Výpadek fáze nebo silná nesymetrie napájecí sítě
+F16  | Měření proudu         | Chyba vzorkování proudu IPM              | Alarm       | Závada obvodu snímání proudu modulu IPM
+F17  | Teplotní senzor       | Porucha čidla modulu / chladiče          | Alarm       | Přerušené nebo zkratované NTC čidlo chladiče invertoru
+F20  | Výkonová elektronika  | Varování přehřátí spínače IGBT           | Bez alarmu  | Zvýšená teplota IGBT prvku (varování před odstavením)
+F21  | Proud kompresoru      | Alarm proudového přetížení               | Alarm       | Odstavení při nadproudu kompresoru
+F22  | Celkový proud         | Varování nadproudu na AC vstupu          | Bez alarmu  | Varování zvýšeného vstupního proudu AC (omezení výkonu)
+F23  | Paměť mikrokontroléru | Varování chyby paměti EEPROM             | Bez alarmu  | Nekritická chyba čtení/zápisu EEPROM na desce měniče
+F24  | Zabezpečení / Paměť   | Blokace spuštění pro poškozenou EEPROM   | Alarm       | Zničená/neplatná data EEPROM; aktivace jednotky zakázána
+F25  | Nízkonapěťová větev   | Podpětí pomocného zdroje 15 V            | Alarm       | Napětí 15V větve mimo rozsah 13,5 V - 16,5 V
+F26  | Výkonová elektronika  | Porucha přehřátí výkonového prvku IGBT   | Alarm       | Tvrdé odstavení při kritickém přehřátí IGBT spínače
 
 
 ================================================================================

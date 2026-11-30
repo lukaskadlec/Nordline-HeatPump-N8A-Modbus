@@ -16,5 +16,21 @@
     "abort": {
       "already_configured": "Tento sériový port je již v integraci nakonfigurován."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Pokojová P-regulace teploty topné vody",
+        "description": "Automatická úprava Heating Setpoint 2× denně podle 6hodinového klouzavého průměru vybraného pokojového čidla teploty v Home Assistant: T_heating_new = T_heating_current + P * (T_room_target - T_room_6h_avg).",
+        "data": {
+          "room_control_enable": "Povolit automatickou pokojovou P-regulaci (Room Temp Control Enable)",
+          "indoor_sensor_entity": "Entita pokojového čidla teploty ([Room] Sensor - Indoor Temp Entity)",
+          "room_target_temp": "Požadovaná pokojová teplota (Room Target Setpoint, °C)",
+          "room_control_kp": "Proporcionální zesílení ([Room] PID - Control P Value)",
+          "room_adjust_time_1": "Čas 1. denní úpravy ([Room] Schedule - Adjust Time 1)",
+          "room_adjust_time_2": "Čas 2. denní úpravy ([Room] Schedule - Adjust Time 2)"
+        }
+      }
+    }
   }
 }

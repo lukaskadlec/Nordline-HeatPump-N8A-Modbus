@@ -8,13 +8,15 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import CONFIG_REGISTERS, DOMAIN
+from .const import CONF_ROOM_CONTROL_ENABLE, CONFIG_REGISTERS, DOMAIN
 from .entity import NordlineHeatPumpEntity
 from .hub import NordlineHeatPumpHub
+from .room_controller import NordlineRoomController
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,7 +26,7 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up all configuration switches."""
+    """Set up all configuration and room P-control switches."""
     hub: NordlineHeatPumpHub = hass.data[DOMAIN][entry.entry_id]
 
     entities: list[SwitchEntity] = []
@@ -33,6 +35,9 @@ async def async_setup_entry(
         if item.get("component") != "switch":
             continue
         entities.append(NordlineHeatPumpSwitch(hub, item))
+
+    if hub.room_controller is not None:
+        entities.append(NordlineRoomControlSwitch(hub, hub.room_controller, entry))
 
     async_add_entities(entities)
 
@@ -89,3 +94,49 @@ class NordlineHeatPumpSwitch(NordlineHeatPumpEntity, SwitchEntity):
         self._last_write_time = time.time()
         self._hub.write_parameter(self._reg, 0)
         self.async_write_ha_state()
+
+
+class NordlineRoomControlSwitch(NordlineHeatPumpEntity, SwitchEntity, RestoreEntity):
+    """Master switch enabling twice-daily Indoor Temperature P-Control."""
+
+    _attr_icon = "mdi:home-thermometer-outline"
+
+    def __init__(
+        self,
+        hub: NordlineHeatPumpHub,
+        controller: NordlineRoomController,
+        entry: ConfigEntry,
+    ) -> None:
+        """Initialize room P-control master switch."""
+        super().__init__(hub, "room_temp_control_enable", "Room Temp Control Enable")
+        self._controller = controller
+        self._entry = entry
+
+    @property
+    def available(self) -> bool:
+        """Room controller settings remain configurable regardless of serial bus state."""
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if automatic room P-control is enabled."""
+        return self._controller.enabled
+
+    async def async_added_to_hass(self) -> None:
+        """Restore previous state if not already stored in entry options."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._controller.register_callback(self.async_write_ha_state))
+        if CONF_ROOM_CONTROL_ENABLE not in self._entry.options:
+            last_state = await self.async_get_last_state()
+            if last_state is not None and last_state.state in (STATE_ON, "off"):
+                await self._controller.async_set_enabled(
+                    last_state.state == STATE_ON, persist=False
+                )
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable room temperature P-control."""
+        await self._controller.async_set_enabled(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable room temperature P-control."""
+        await self._controller.async_set_enabled(False)

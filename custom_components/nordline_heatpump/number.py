@@ -12,13 +12,27 @@ from homeassistant.components.number import (
     NumberMode,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EntityCategory, UnitOfTemperature
+from homeassistant.const import (
+    EntityCategory,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import CONFIG_REGISTERS, DOMAIN, TIME_REGISTER_NUMBERS
+from .const import (
+    CONF_ROOM_KP,
+    CONF_ROOM_TARGET_TEMP,
+    CONFIG_REGISTERS,
+    DOMAIN,
+    TIME_REGISTER_NUMBERS,
+)
 from .entity import NordlineHeatPumpEntity
 from .hub import NordlineHeatPumpHub
+from .room_controller import NordlineRoomController
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,7 +42,7 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up all configuration numbers and setpoints."""
+    """Set up all configuration numbers and room P-control parameters."""
     hub: NordlineHeatPumpHub = hass.data[DOMAIN][entry.entry_id]
 
     entities: list[NumberEntity] = []
@@ -36,10 +50,57 @@ async def async_setup_entry(
     for item in CONFIG_REGISTERS:
         if item.get("component") != "number":
             continue
-        # Exclude registers that have been compacted into Time entities
         if item.get("reg") in TIME_REGISTER_NUMBERS:
             continue
         entities.append(NordlineHeatPumpNumber(hub, item))
+
+    if hub.room_controller is not None:
+        # Remove obsolete Base Heating Setpoint entity if previously registered
+        try:
+            ent_reg = er.async_get(hass)
+            old_eid = ent_reg.async_get_entity_id(
+                "number", DOMAIN, "nordline_heatpump_room_base_heating_setpoint"
+            )
+            if old_eid:
+                ent_reg.async_remove(old_eid)
+        except Exception:
+            pass
+
+        rc = hub.room_controller
+        entities.extend(
+            [
+                NordlineRoomNumber(
+                    hub=hub,
+                    controller=rc,
+                    entry=entry,
+                    unique_suffix="room_target_setpoint",
+                    name="Room Target Setpoint",
+                    option_key=CONF_ROOM_TARGET_TEMP,
+                    min_val=15.0,
+                    max_val=28.0,
+                    step=0.1,
+                    is_temp=True,
+                    icon="mdi:thermometer-check",
+                    getter=lambda c: c.room_target_temp,
+                    setter=lambda c, v, p: c.async_set_room_target_temp(v, persist=p),
+                ),
+                NordlineRoomNumber(
+                    hub=hub,
+                    controller=rc,
+                    entry=entry,
+                    unique_suffix="room_control_p_value",
+                    name="[Room] PID - Control P Value",
+                    option_key=CONF_ROOM_KP,
+                    min_val=0.1,
+                    max_val=10.0,
+                    step=0.1,
+                    is_temp=False,
+                    icon="mdi:tune-variant",
+                    getter=lambda c: c.kp,
+                    setter=lambda c, v, p: c.async_set_kp(v, persist=p),
+                ),
+            ]
+        )
 
     async_add_entities(entities)
 
@@ -57,8 +118,12 @@ class NordlineHeatPumpNumber(NordlineHeatPumpEntity, NumberEntity):
 
         self._attr_native_min_value = float(meta.get("min", 0.0))
         self._attr_native_max_value = float(meta.get("max", 100.0))
-        self._attr_native_step = float(meta.get("step", 0.1 if meta.get("scale") == 0.1 else 1.0))
+        self._attr_native_step = float(
+            meta.get("step", 0.1 if meta.get("scale") == 0.1 else 1.0)
+        )
 
+        self._attr_device_class = None
+        self._attr_native_unit_of_measurement = None
         if meta.get("devClass") == "temperature":
             self._attr_device_class = NumberDeviceClass.TEMPERATURE
             self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
@@ -76,14 +141,12 @@ class NordlineHeatPumpNumber(NordlineHeatPumpEntity, NumberEntity):
         if meta.get("icon"):
             self._attr_icon = meta["icon"]
 
-        # If name has bracket prefix like [Temp] or [Defrost], assign to CONFIG category
         if meta["name"].startswith("["):
             self._attr_entity_category = EntityCategory.CONFIG
 
     @property
     def native_value(self) -> float | None:
         """Return the current numerical value."""
-        # Prevent incoming frames from overwriting pending user selection during 5s write lock
         if self._pending_write is not None:
             if time.time() - self._last_write_time < 5.0:
                 return self._pending_write
@@ -110,3 +173,76 @@ class NordlineHeatPumpNumber(NordlineHeatPumpEntity, NumberEntity):
         self._last_write_time = time.time()
         self._hub.write_parameter(self._reg, value)
         self.async_write_ha_state()
+
+
+class NordlineRoomNumber(NordlineHeatPumpEntity, NumberEntity, RestoreEntity):
+    """Local number entity for Indoor Room Temperature P-Control (zero EEPROM wear)."""
+
+    _attr_mode = NumberMode.BOX
+
+    def __init__(
+        self,
+        hub: NordlineHeatPumpHub,
+        controller: NordlineRoomController,
+        entry: ConfigEntry,
+        unique_suffix: str,
+        name: str,
+        option_key: str,
+        min_val: float,
+        max_val: float,
+        step: float,
+        is_temp: bool,
+        icon: str,
+        getter: Any,
+        setter: Any,
+    ) -> None:
+        """Initialize local room control number entity."""
+        super().__init__(hub, unique_suffix, name)
+        self._controller = controller
+        self._entry = entry
+        self._option_key = option_key
+        self._getter = getter
+        self._setter = setter
+
+        self._attr_native_min_value = min_val
+        self._attr_native_max_value = max_val
+        self._attr_native_step = step
+        self._attr_icon = icon
+
+        if is_temp:
+            self._attr_device_class = NumberDeviceClass.TEMPERATURE
+            self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+
+        if name.startswith("["):
+            self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def available(self) -> bool:
+        """Room controller numbers remain available regardless of serial bus state."""
+        return True
+
+    @property
+    def native_value(self) -> float:
+        """Return current value from room controller."""
+        return float(self._getter(self._controller))
+
+    async def async_added_to_hass(self) -> None:
+        """Restore previous value if not explicitly set in entry options."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._controller.register_callback(self.async_write_ha_state))
+        if self._option_key not in self._entry.options:
+            last_state = await self.async_get_last_state()
+            if (
+                last_state is not None
+                and last_state.state not in (None, "", STATE_UNKNOWN, STATE_UNAVAILABLE)
+            ):
+                try:
+                    restored = float(last_state.state)
+                    if self._attr_native_min_value <= restored <= self._attr_native_max_value:
+                        await self._setter(self._controller, restored, False)
+                except (ValueError, TypeError):
+                    pass
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Update local room P-controller parameter."""
+        await self._setter(self._controller, float(value), True)
