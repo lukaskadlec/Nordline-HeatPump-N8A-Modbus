@@ -1,4 +1,4 @@
-"""Indoor Room Temperature P-Controller (twice-daily 6h rolling average)."""
+"""Adaptive Indoor Room Temperature Controller (Discrete Integral I, twice-daily 6h rolling average)."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ from .hub import NordlineHeatPumpHub
 _LOGGER = logging.getLogger(__name__)
 
 
-def parse_hhmm(val: Any, default_str: str = "06:00") -> dt_time:
+def parse_hhmm(val: Any, default_str: str = "01:00") -> dt_time:
     """Parse HH:MM or HH:MM:SS string or time object into datetime.time."""
     if isinstance(val, dt_time):
         return dt_time(hour=val.hour, minute=val.minute)
@@ -156,7 +156,7 @@ def calculate_p_heating_setpoint(
     min_limit: float = 20.0,
     max_limit: float = 50.0,
 ) -> float:
-    """Calculate new Heating Setpoint from current Heating Setpoint + P * room_error."""
+    """Calculate new Heating Setpoint via discrete integral step: T_current + I * room_error."""
     lo = max(20.0, float(min_limit))
     hi = min(50.0, float(max_limit))
     if lo > hi:
@@ -171,7 +171,7 @@ def calculate_p_heating_setpoint(
 
 
 class NordlineRoomController:
-    """Manages 6h rolling indoor temperature average and twice-daily P-control of Reg 1192."""
+    """Manages 6h rolling indoor temperature average and twice-daily discrete I-control of Reg 1192."""
 
     def __init__(
         self,
@@ -754,7 +754,7 @@ class NordlineRoomController:
                 f"6h avg {self.indoor_6h_avg:.2f} °C)"
             )
             _LOGGER.info(
-                "Indoor P-control (%s): 6h avg=%.2f °C (target %.1f °C, P=%.2f) -> Heating Setpoint %.1f -> %.1f °C.",
+                "Indoor I-control (%s): 6h avg=%.2f °C (target %.1f °C, I=%.2f) -> Heating Setpoint %.1f -> %.1f °C.",
                 time_label,
                 self.indoor_6h_avg,
                 self.room_target_temp,

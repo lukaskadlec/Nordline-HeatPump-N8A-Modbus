@@ -1,4 +1,4 @@
-**Languages / Jazyky:** [English](README.md) | [Čeština](README.cz.md)
+**Languages / Jazyky:** [English](README.md) | [Čeština](README.cz.md) &nbsp;•&nbsp; **Parameters & Sensors Guide:** [English (`PARAMETERS_GUIDE.md`)](PARAMETERS_GUIDE.md) | [Čeština (`PARAMETERS_GUIDE.cz.md`)](PARAMETERS_GUIDE.cz.md)
 
 ---
 
@@ -25,18 +25,59 @@ This project offers two implementation paths:
 ---
 
 ## Table of Contents
-1. [System Architecture](#system-architecture)
-2. [Hardware Requirements](#hardware-requirements)
-3. [Hardware Compatibility & OEM Rebadges](#hardware-compatibility--oem-rebadges)
-4. [Wiring & Custom Power Switch](#wiring--custom-power-switch)
-5. [Method A: Native HACS Integration (Recommended)](#method-a-native-hacs-integration-recommended)
-6. [Method B: Node-RED & MQTT Alternative](#method-b-node-red--mqtt-alternative)
-7. [Serial Port Settings](#serial-port-settings)
-8. [Home Assistant Integration & UI](#home-assistant-integration--ui)
-9. [Indoor Room Temperature P-Control (Twice Daily, 6h Rolling Average)](#indoor-room-temperature-p-control-twice-daily-6h-rolling-average)
+1. [Adaptive Room Temperature Control (Discrete Integral I, 6h Rolling Average)](#adaptive-room-temperature-control-discrete-integral-i-6h-rolling-average)
+2. [System Architecture](#system-architecture)
+3. [Hardware Requirements](#hardware-requirements)
+4. [Hardware Compatibility & OEM Rebadges](#hardware-compatibility--oem-rebadges)
+5. [Wiring & Custom Power Switch](#wiring--custom-power-switch)
+6. [Method A: Native HACS Integration (Recommended)](#method-a-native-hacs-integration-recommended)
+7. [Method B: Node-RED & MQTT Alternative](#method-b-node-red--mqtt-alternative)
+8. [Serial Port Settings](#serial-port-settings)
+9. [Home Assistant Integration & UI](#home-assistant-integration--ui)
 10. [Safety & Fail-Safe Mechanisms](#safety--fail-safe-mechanisms)
 11. [Hardcoded PC8002 Firmware Logic & Control Quirks](#hardcoded-pc8002-firmware-logic--control-quirks)
 12. [Reference Documentation](#reference-documentation)
+
+---
+
+## Adaptive Room Temperature Control (Discrete Integral I, 6h Rolling Average)
+
+Both **Method A (HACS)** and **Method B (Node-RED & MQTT)** include a built-in, zero-script **Adaptive Room Temperature Controller (Discrete-Time Integral `I` Controller)** designed specifically around the PC8002 EEPROM endurance limit (at most **2 writes/day**, and **0 writes** whenever the rounded setpoint does not change).
+
+### How It Works
+1. **6-Hour Time-Weighted Rolling Average**: The controller continuously tracks your chosen Home Assistant indoor temperature sensor (bootstrapping the last 6 hours from Home Assistant Recorder / REST history on startup) and computes a time-weighted 6-hour average (`[Room] Temp - Indoor 6h Average`). Transient `unavailable` / `unknown` sensor dropouts are ignored automatically.
+2. **Twice-Daily Discrete Integral (`I`) Stepping**: Twice per day—at `[Room] Schedule - Adjust Time 1` (`01:00`) and `[Room] Schedule - Adjust Time 2` (`13:00`)—the controller compares `Room Target Setpoint` against the 6-hour indoor average and accumulates a step proportional to the room error directly onto the **currently set `Heating Setpoint`** (Register `1192`, `0.5 °C` resolution):
+
+$$T_{\text{heating,new}} = \text{clamp}\!\Big(\text{round}_{0.5}\big(T_{\text{heating,current}} + I \cdot (T_{\text{room,target}} - \overline{T}_{\text{room,6h}})\big),\ R_{08},\ R_{09}\Big)$$
+
+3. **Why Discrete Integral (`I`) & Zero Steady-State Droop**: Because each evaluation accumulates onto `T_heating_current` rather than a fixed baseline, the controller behaves as a discrete-time **Integral (`I`)** loop. Since the PC8002 has no built-in equitherm weather curve to raise low-temperature heating water in winter (see `R17..R22` below), this automatically adapts across autumn (`+10 °C`) and deep winter (`-10 °C`) with zero steady-state offset. Once `T_room_6h == Room Target Setpoint`, the rounded step is `0.0 °C` and **0 EEPROM writes** occur.
+4. **Built-In Safety Guards**: An evaluation is safely skipped (and reported in `[Room] Status - Room Control Status`) if the physical LCD wall unit is active, `Operating Mode` is not `Heating` or `Hot Water + Heating`, both `Power State` and `Timer 1 (ON) Enable` are `OFF`, `Flag 128` initial sync has not completed, or no valid 6-hour indoor temperature reading exists.
+
+### What You Need to Set Up
+All room-control settings are stored locally in Home Assistant / MQTT retained state (**zero EEPROM writes** when tuning them):
+
+1. **Select Indoor Sensor**: Pick your Home Assistant room thermometer in **`[Room] Sensor - Indoor Temp Entity`** *(in HACS, you can also configure this via **Settings → Devices & services → Nordline Heat Pump → Configure**)*.
+2. **Set Target Room Temperature**: Set **`Room Target Setpoint`** to your desired indoor temperature (default `21.5 °C`).
+3. **Tune Control Gain (`I / Step`)** *(optional, default `1.0`)*: Set **`[Room] Control - Integral Gain (I / Step)`** (`°C` of heating-water step per `1.0 °C` of room error). `1.0` is a safe starting point; use `0.5–0.8` for high-mass underfloor heating (to avoid slow thermal overshoot) or `1.2–2.0` for faster radiator systems.
+4. **Adjust Daily Schedule Times** *(optional, defaults `01:00` and `13:00`)*: Customize **`[Room] Schedule - Adjust Time 1`** and **`[Room] Schedule - Adjust Time 2`** if desired.
+5. **Check Water Limits & LCD Control**: Verify `[Temp] Limit - R08 Min Heating Setpoint` (`Reg 1198`) and `[Temp] Limit - R09 Max Heating Setpoint` (`Reg 1199`) cover your required heating-water range, and ensure the physical LCD wall unit is switched OFF so the Modbus emulator can write `Reg 1192`.
+6. **Enable Control**: Switch **`Room Temp Control Enable`** to **`ON`**. You can verify the calculated next setpoint anytime via the `preview_heating_setpoint` attribute on `[Room] Temp - Indoor 6h Average`.
+
+### Built-In Entities (HACS & Node-RED)
+
+| Entity Name | Type | Default | Description |
+|:---|:---|:---|:---|
+| `Room Temp Control Enable` | `switch` | `OFF` | Master ON/OFF toggle for automatic twice-daily `Heating Setpoint` adjustment |
+| `Room Target Setpoint` | `number` | `21.5 °C` | Desired room temperature (`15.0–28.0 °C`, step `0.1 °C`) |
+| `[Room] Sensor - Indoor Temp Entity` | `select` | `None` | Dropdown of Home Assistant temperature sensors (also configurable via **Configure** on the HACS integration card) |
+| `[Room] Control - Integral Gain (I / Step)` | `number` | `1.0` | Discrete integral step gain `I` (`°C` water shift per `1.0 °C` room error; `0.1–10.0`) |
+| `[Room] Schedule - Adjust Time 1` | `time` | `01:00` | First daily evaluation timestamp |
+| `[Room] Schedule - Adjust Time 2` | `time` | `13:00` | Second daily evaluation timestamp |
+| `[Room] Temp - Indoor 6h Average` | `sensor` | — | Live 6-hour time-weighted average (`°C`) + `preview_heating_setpoint` attribute |
+| `[Room] Status - Room Control Status` | `sensor` | — | Diagnostic summary of last adjustment or safety skip reason |
+
+> [!NOTE]
+> **Node-RED Indoor Sensor Auto-Discovery**: In **Method B (`flows.json`)**, `[Room] Sensor - Indoor Temp Entity` automatically discovers all Home Assistant temperature sensors when running inside the **Home Assistant Node-RED Add-on** (`SUPERVISOR_TOKEN`), when `node-red-contrib-home-assistant-websocket` is connected anywhere in Node-RED, or when `HA_URL` + `HA_TOKEN` environment variables are provided to standalone Docker Node-RED (with direct MQTT push to `nodered/heatpump/nodered_heatpump_001/room/current_temp/set` also supported as a pure-MQTT fallback).
 
 ---
 
@@ -231,12 +272,12 @@ Entities are structured so they sort logically on Home Assistant device cards:
   - `Fast Mute (8h)`, `Mute Timer Enable / Start / End`
   - `Electric Heater`, `Daily Timer 1 & 2 Schedules`
   - `Pump Running Mode / Interval / Duration`
-  - `Room Temp Control Enable`, `Room Target Setpoint` *(local Indoor P-Control)*
-- **Configuration (88 Advanced Registers + `[Room]` P-Control Settings)**: Grouped with category prefixes:
+  - `Room Temp Control Enable`, `Room Target Setpoint` *(local Adaptive Room Control)*
+- **Configuration (88 Advanced Registers + `[Room]` Adaptive Control Settings)**: Grouped with category prefixes:
   - `[System]`, `[Protect]`, `[Fan]`, `[Defrost]`, `[EEV]`, `[Disinf]`, `[Pump]`, `[Temp]`, `[Room]`
 - **Sensors & Diagnostics (42 Live Telemetry Sensors + Diagnostics)**:
   - `[Temp]`: Water (Inlet, Outlet, Boiler), Refrigerant (Suction, Discharge, Evaporator, Superheats), System (Ambient, Inverter, Module Protection)
-  - `[Room]`: `Temp - Indoor 6h Average`, `Status - P-Control Status`
+  - `[Room]`: `Temp - Indoor 6h Average`, `Status - Room Control Status`
   - `[Pressure]`: Suction LP Transducer, Discharge HP Transducer
   - `[Electrical]`: AC Voltage, Current, DC Bus Voltage, Compressor Phase Current
   - `[Fan]`: Fan Speed, Fan Speed Set
@@ -244,36 +285,6 @@ Entities are structured so they sort logically on Home Assistant device cards:
   - `[System]`: Freq Set, Freq Actual, Power ON/OFF, Status
   - `[Output]`: Digital Relays (1) .. (13)
   - `[Alarm]`: S01 .. S07 Safety Switches & Active Numerical Alarm Code
-
----
-
-## Indoor Room Temperature P-Control (Twice Daily, 6h Rolling Average)
-
-Both **Method A (HACS)** and **Method B (Node-RED & MQTT)** include a built-in, zero-script **Proportional (`P`) Indoor Room Temperature Controller** designed specifically around the PC8002 EEPROM endurance limit (at most **2 writes/day**, and **0 writes** whenever the rounded setpoint does not change).
-
-### Control Law
-Twice per day (at `[Room] Schedule - Adjust Time 1` and `[Room] Schedule - Adjust Time 2`, defaulting to `06:00` and `18:00`), the controller evaluates the **time-weighted 6-hour rolling average** of your selected Home Assistant indoor temperature sensor (ignoring transient `unavailable` / `unknown` cloud dropouts) and steps `Heating Setpoint` (Register `1192`, `0.5 °C` resolution) directly from its **currently set value**:
-
-$$T_{\text{heating,new}} = \text{clamp}\!\Big(\text{round}_{0.5}\big(T_{\text{heating,current}} + P \cdot (T_{\text{room,target}} - \overline{T}_{\text{room,6h}})\big),\ R_{08},\ R_{09}\Big)$$
-
-Because the PC8002 has no built-in equitherm weather curve to raise low-temperature heating water in winter (see `R17..R22` below), stepping directly from `T_heating_current` automatically adapts across autumn (`+10 °C`) and deep winter (`-10 °C`) with zero steady-state droop, holding steady (`0` EEPROM writes) once `T_room_6h == Room Target Setpoint` while clamping strictly between `R08 Min Heating Setpoint` (`Reg 1198`) and `R09 Max Heating Setpoint` (`Reg 1199`).
-
-### Built-In Entities (HACS & Node-RED)
-All room-control settings are stored locally in Home Assistant / MQTT retained state (**zero EEPROM writes** when tuning room parameters):
-
-| Entity Name | Type | Default | Description |
-|:---|:---|:---|:---|
-| `Room Temp Control Enable` | `switch` | `OFF` | Master ON/OFF toggle for automatic twice-daily `Heating Setpoint` adjustment |
-| `Room Target Setpoint` | `number` | `21.5 °C` | Desired room temperature (`15.0–28.0 °C`, step `0.1 °C`) |
-| `[Room] Sensor - Indoor Temp Entity` | `select` | `None` | Dropdown of Home Assistant temperature sensors (also configurable via **Configure** on the HACS integration card) |
-| `[Room] PID - Control P Value` | `number` | `1.0` | Proportional step gain `P` (`°C` water shift per `1.0 °C` room error; `0.1–10.0`) |
-| `[Room] Schedule - Adjust Time 1` | `time` | `06:00` | First daily evaluation timestamp |
-| `[Room] Schedule - Adjust Time 2` | `time` | `18:00` | Second daily evaluation timestamp |
-| `[Room] Temp - Indoor 6h Average` | `sensor` | — | Live 6-hour time-weighted average (`°C`) + `preview_heating_setpoint` attribute |
-| `[Room] Status - P-Control Status` | `sensor` | — | Diagnostic summary of last adjustment or safety skip reason |
-
-> [!NOTE]
-> **Node-RED Indoor Sensor Auto-Discovery**: In **Method B (`flows.json`)**, `[Room] Sensor - Indoor Temp Entity` automatically discovers all Home Assistant temperature sensors when running inside the **Home Assistant Node-RED Add-on** (`SUPERVISOR_TOKEN`), when `node-red-contrib-home-assistant-websocket` is connected anywhere in Node-RED, or when `HA_URL` + `HA_TOKEN` environment variables are provided to standalone Docker Node-RED (with direct MQTT push to `nodered/heatpump/nodered_heatpump_001/room/current_temp/set` also supported as a pure-MQTT fallback).
 
 ---
 
@@ -375,6 +386,7 @@ The PC8002 firmware contains two closed-loop compressor protection ramps that **
 
 ## Reference Documentation
 
+- **[`PARAMETERS_GUIDE.md`](PARAMETERS_GUIDE.md) / [Česká verze (`PARAMETERS_GUIDE.cz.md`)](PARAMETERS_GUIDE.cz.md)**: Plain-language homeowner & installer guide explaining **every Home Assistant control, live sensor (with healthy ranges), configuration register, safety switch, and alarm code** — what it means and how to set or read it safely.
 - [`heatpump_configuration_registers.txt`](heatpump_configuration_registers.txt) / [Česká verze (`heatpump_configuration_registers.cz.txt`)](heatpump_configuration_registers.cz.txt): Complete 270-register engineering map, parameter ranges, scalings, control logic, and fault escalation matrix (`v1.3.0`).
 - [`heatpump_rs485_protocol_spec.txt`](heatpump_rs485_protocol_spec.txt) / [Česká verze (`heatpump_rs485_protocol_spec.cz.txt`)](heatpump_rs485_protocol_spec.cz.txt): In-depth Modbus protocol reverse-engineering specification, frame timings, and state machines.
-- [`Nordline_N8A_Manual.pdf`](doc/Nordline_N8A_Manual.pdf) & [`IAW2-0620_1.pdf`](doc/IAW2-0620_1.pdf) (OEM SpacePak SIM / PHNIX PC8002 Inverter Air-to-Water Heat Pump Manual): Official manufacturer manuals for the PC8002 PCB controller, parameter explanations, and hardware wiring diagrams.
+- Manufacturer & OEM `PC8002` Manuals in [`doc/`](doc/): [`Nordline_N8A_Manual.pdf`](doc/Nordline_N8A_Manual.pdf), [`IAW2-0620_1.pdf`](doc/IAW2-0620_1.pdf), [`econset.pdf`](doc/econset.pdf), [`AutomaticHeating.pdf`](doc/AutomaticHeating.pdf), and [`EvoHwat_h8a.pdf`](doc/EvoHwat_h8a.pdf).

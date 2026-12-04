@@ -16,6 +16,7 @@ from homeassistant.const import (
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
     UnitOfFrequency,
+    UnitOfPower,
     UnitOfPressure,
     UnitOfTemperature,
 )
@@ -24,6 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, TELEMETRY_SENSORS_META
+from .cop_estimator import NordlineCopEstimator
 from .entity import NordlineHeatPumpEntity
 from .hub import NordlineHeatPumpHub
 from .room_controller import NordlineRoomController
@@ -63,6 +65,15 @@ async def async_setup_entry(
 
         entities.append(NordlineRoomAverageSensor(hub, hub.room_controller))
         entities.append(NordlineRoomStatusSensor(hub, hub.room_controller))
+
+    if hub.cop_estimator is not None:
+        entities.extend(
+            [
+                NordlineEstimatedCopSensor(hub, hub.cop_estimator),
+                NordlineEstimatedThermalPowerSensor(hub, hub.cop_estimator),
+                NordlineEstimatedElectricalPowerSensor(hub, hub.cop_estimator),
+            ]
+        )
 
     async_add_entities(entities)
 
@@ -201,15 +212,116 @@ class NordlineRoomAverageSensor(NordlineHeatPumpEntity, SensorEntity):
         self.async_on_remove(self._controller.register_callback(self.async_write_ha_state))
 
 
+class NordlineEstimatedCopSensor(NordlineHeatPumpEntity, SensorEntity):
+    """Live estimated COP sensor derived from water delta-T, flow rate, and total electrical input."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 2
+    _attr_icon = "mdi:chart-line"
+
+    def __init__(self, hub: NordlineHeatPumpHub, estimator: NordlineCopEstimator) -> None:
+        """Initialize estimated COP sensor."""
+        super().__init__(hub, "estimated_cop", "[System] Efficiency - Estimated COP")
+        self._estimator = estimator
+
+    @property
+    def native_value(self) -> float | None:
+        """Return live estimated COP."""
+        if not self._hub.telemetry_data:
+            return None
+        return float(self._estimator.calculate()["cop"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose detailed thermal/electrical breakdown for diagnostics."""
+        res = self._estimator.calculate()
+        return {
+            "status": res["status"],
+            "delta_t_c": res["delta_t_c"],
+            "thermal_power_w": res["thermal_power_w"],
+            "electrical_power_w": res["electrical_power_w"],
+            "flow_rate_lpm": self._estimator.flow_rate_lpm,
+            **res["breakdown"],
+        }
+
+
+class NordlineEstimatedThermalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
+    """Live estimated thermal heating/cooling output power (W)."""
+
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:fire"
+
+    def __init__(self, hub: NordlineHeatPumpHub, estimator: NordlineCopEstimator) -> None:
+        """Initialize estimated thermal power sensor."""
+        super().__init__(
+            hub,
+            "estimated_thermal_power",
+            "[System] Power - Estimated Thermal Output",
+        )
+        self._estimator = estimator
+
+    @property
+    def native_value(self) -> float | None:
+        """Return live estimated thermal output in Watts."""
+        if not self._hub.telemetry_data:
+            return None
+        return float(self._estimator.calculate()["thermal_power_w"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose delta-T and flow rate."""
+        res = self._estimator.calculate()
+        return {
+            "status": res["status"],
+            "delta_t_c": res["delta_t_c"],
+            "flow_rate_lpm": self._estimator.flow_rate_lpm,
+        }
+
+
+class NordlineEstimatedElectricalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
+    """Live estimated total electrical input power (W), including pump, fan, heat strips, and aux heater."""
+
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:flash"
+
+    def __init__(self, hub: NordlineHeatPumpHub, estimator: NordlineCopEstimator) -> None:
+        """Initialize estimated electrical input power sensor."""
+        super().__init__(
+            hub,
+            "estimated_electrical_power",
+            "[System] Power - Estimated Electrical Input",
+        )
+        self._estimator = estimator
+
+    @property
+    def native_value(self) -> float | None:
+        """Return live estimated total electrical input in Watts."""
+        if not self._hub.telemetry_data:
+            return None
+        return float(self._estimator.calculate()["electrical_power_w"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose individual electrical load breakdown (W)."""
+        res = self._estimator.calculate()
+        return dict(res["breakdown"])
+
+
 class NordlineRoomStatusSensor(NordlineHeatPumpEntity, SensorEntity):
-    """Diagnostic sensor showing the last twice-daily Indoor P-Control evaluation result."""
+    """Diagnostic sensor showing the last twice-daily Adaptive Room Control evaluation result."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:home-clock-outline"
 
     def __init__(self, hub: NordlineHeatPumpHub, controller: NordlineRoomController) -> None:
-        """Initialize room P-control status sensor."""
-        super().__init__(hub, "room_p_control_status", "[Room] Status - P-Control Status")
+        """Initialize room temperature control status sensor."""
+        super().__init__(hub, "room_p_control_status", "[Room] Status - Room Control Status")
         self._controller = controller
 
     @property
@@ -226,3 +338,104 @@ class NordlineRoomStatusSensor(NordlineHeatPumpEntity, SensorEntity):
         """Subscribe to room controller updates."""
         await super().async_added_to_hass()
         self.async_on_remove(self._controller.register_callback(self.async_write_ha_state))
+
+
+class NordlineEstimatedCopSensor(NordlineHeatPumpEntity, SensorEntity):
+    """Live estimated COP sensor derived from water delta-T, flow rate, and total electrical input."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 2
+    _attr_icon = "mdi:chart-line"
+
+    def __init__(self, hub: NordlineHeatPumpHub, estimator: NordlineCopEstimator) -> None:
+        """Initialize estimated COP sensor."""
+        super().__init__(hub, "estimated_cop", "[System] Efficiency - Estimated COP")
+        self._estimator = estimator
+
+    @property
+    def native_value(self) -> float | None:
+        """Return live estimated COP."""
+        if not self._hub.telemetry_data:
+            return None
+        return float(self._estimator.calculate()["cop"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose detailed thermal/electrical breakdown for diagnostics."""
+        res = self._estimator.calculate()
+        return {
+            "status": res["status"],
+            "delta_t_c": res["delta_t_c"],
+            "thermal_power_w": res["thermal_power_w"],
+            "electrical_power_w": res["electrical_power_w"],
+            "flow_rate_lpm": self._estimator.flow_rate_lpm,
+            **res["breakdown"],
+        }
+
+
+class NordlineEstimatedThermalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
+    """Live estimated thermal heating/cooling output power (W)."""
+
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:fire"
+
+    def __init__(self, hub: NordlineHeatPumpHub, estimator: NordlineCopEstimator) -> None:
+        """Initialize estimated thermal power sensor."""
+        super().__init__(
+            hub,
+            "estimated_thermal_power",
+            "[System] Power - Estimated Thermal Output",
+        )
+        self._estimator = estimator
+
+    @property
+    def native_value(self) -> float | None:
+        """Return live estimated thermal output in Watts."""
+        if not self._hub.telemetry_data:
+            return None
+        return float(self._estimator.calculate()["thermal_power_w"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose delta-T and flow rate."""
+        res = self._estimator.calculate()
+        return {
+            "status": res["status"],
+            "delta_t_c": res["delta_t_c"],
+            "flow_rate_lpm": self._estimator.flow_rate_lpm,
+        }
+
+
+class NordlineEstimatedElectricalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
+    """Live estimated total electrical input power (W), including pump, fan, heat strips, and aux heater."""
+
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:flash"
+
+    def __init__(self, hub: NordlineHeatPumpHub, estimator: NordlineCopEstimator) -> None:
+        """Initialize estimated electrical input power sensor."""
+        super().__init__(
+            hub,
+            "estimated_electrical_power",
+            "[System] Power - Estimated Electrical Input",
+        )
+        self._estimator = estimator
+
+    @property
+    def native_value(self) -> float | None:
+        """Return live estimated total electrical input in Watts."""
+        if not self._hub.telemetry_data:
+            return None
+        return float(self._estimator.calculate()["electrical_power_w"])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose individual electrical load breakdown (W)."""
+        res = self._estimator.calculate()
+        return dict(res["breakdown"])

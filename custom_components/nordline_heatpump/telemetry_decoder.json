@@ -182,7 +182,7 @@
   {
     "type": "uint16be",
     "name": "Ventilator nastavena rychlost",
-    "offset": 137,
+    "offset": 139,
     "length": 1,
     "offsetbit": 0,
     "scale": "0",

@@ -19,10 +19,23 @@ DEFAULT_ROOM_CONTROL_ENABLE = False
 DEFAULT_INDOOR_SENSOR = INDOOR_SENSOR_NONE
 DEFAULT_ROOM_TARGET_TEMP = 21.5
 DEFAULT_ROOM_KP = 1.0
-DEFAULT_ROOM_ADJUST_TIME_1 = "06:00"
-DEFAULT_ROOM_ADJUST_TIME_2 = "18:00"
+DEFAULT_ROOM_ADJUST_TIME_1 = "01:00"
+DEFAULT_ROOM_ADJUST_TIME_2 = "13:00"
 ROOM_AVG_WINDOW_SECONDS = 6 * 3600  # 6-hour rolling window
 HEATING_SETPOINT_REG = 1192
+
+# Local Estimated COP & Power Fixed Defaults (0 EEPROM writes)
+DEFAULT_COP_FLOW_RATE = 35.0          # L/min (2.1 m³/h)
+DEFAULT_COP_PUMP_POWER = 19.0         # W (Grundfos ALPHA2 32-40)
+DEFAULT_COP_HEAT_STRIP_POWER = 80.0   # W (basepan antifreeze strip O06)
+DEFAULT_COP_CRANKCASE_POWER = 40.0    # W (crankcase heat strip O07)
+DEFAULT_COP_AUX_HEATER_POWER = 3000.0 # W (auxiliary electric heater O09)
+DEFAULT_COP_PCB_POWER = 15.0          # W (main PCB & valves standby)
+DEFAULT_COP_FAN_RATED_POWER = 85.0    # W (at rated 850 rpm)
+DEFAULT_COP_FAN_RATED_RPM = 850.0     # rpm (N8A rated DC fan speed)
+DEFAULT_COP_INVERTER_PF = 0.96        # AC input power factor with PFC enabled
+DEFAULT_COP_DELTA_T_OFFSET = 0.0      # °C (static T02 - T01 zero calibration)
+WATER_CP_W_PER_LPM_K = 69.77          # 4186 J/(kg*K) / 60 s/min
 
 DEFAULT_SERIAL_PORT = "/dev/ttyUSB-TC"
 DEFAULT_BAUDRATE = 9600
@@ -218,7 +231,7 @@ TELEMETRY_DECODER_ITEMS: list[dict[str, Any]] = [
     {
         "type": "uint16be",
         "name": "Ventilator nastavena rychlost",
-        "offset": 137,
+        "offset": 139,
         "length": 1,
         "offsetbit": 0,
         "scale": "0",
@@ -894,7 +907,7 @@ CONFIG_REGISTERS: list[dict[str, Any]] = [
         "min": 0,
         "max": 120,
         "step": 1,
-        "mode": "slider",
+        "mode": "box",
         "icon": "mdi:timer-sand",
         "block": 2
     },
@@ -907,7 +920,7 @@ CONFIG_REGISTERS: list[dict[str, Any]] = [
         "min": 0,
         "max": 30,
         "step": 1,
-        "mode": "slider",
+        "mode": "box",
         "icon": "mdi:timer-outline",
         "block": 2
     },

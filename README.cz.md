@@ -1,4 +1,4 @@
-**Languages / Jazyky:** [English](README.md) | [Čeština](README.cz.md)
+**Languages / Jazyky:** [English](README.md) | [Čeština](README.cz.md) &nbsp;•&nbsp; **Průvodce parametry a senzory:** [Čeština (`PARAMETERS_GUIDE.cz.md`)](PARAMETERS_GUIDE.cz.md) | [English (`PARAMETERS_GUIDE.md`)](PARAMETERS_GUIDE.md)
 
 ---
 
@@ -25,18 +25,59 @@ Tento projekt nabízí dvě cesty nasazení:
 ---
 
 ## Obsah
-1. [Architektura systému](#architektura-systému)
-2. [Požadavky na hardware](#požadavky-na-hardware)
-3. [Kompatibilita hardwaru a OEM rebrandy](#kompatibilita-hardwaru-a-oem-rebrandy)
-4. [Zapojení a přídavný vypínač napájení](#zapojení-a-přídavný-vypínač-napájení)
-5. [Metoda A: Nativní HACS integrace (Doporučeno)](#metoda-a-nativní-hacs-integrace-doporučeno)
-6. [Metoda B: Alternativa přes Node-RED a MQTT](#metoda-b-alternativa-přes-node-red-a-mqtt)
-7. [Nastavení sériového portu](#nastavení-sériového-portu)
-8. [Integrace do Home Assistant a uživatelské rozhraní](#integrace-do-home-assistant-a-uživatelské-rozhraní)
-9. [Pokojová P-regulace teploty topné vody (2× denně, 6h klouzavý průměr)](#pokojová-p-regulace-teploty-topné-vody-2-denně-6h-klouzavý-průměr)
+1. [Adaptivní pokojová regulace teploty (diskrétní I-regulace, 6h klouzavý průměr)](#adaptivní-pokojová-regulace-teploty-diskrétní-i-regulace-6h-klouzavý-průměr)
+2. [Architektura systému](#architektura-systému)
+3. [Požadavky na hardware](#požadavky-na-hardware)
+4. [Kompatibilita hardwaru a OEM rebrandy](#kompatibilita-hardwaru-a-oem-rebrandy)
+5. [Zapojení a přídavný vypínač napájení](#zapojení-a-přídavný-vypínač-napájení)
+6. [Metoda A: Nativní HACS integrace (Doporučeno)](#metoda-a-nativní-hacs-integrace-doporučeno)
+7. [Metoda B: Alternativa přes Node-RED a MQTT](#metoda-b-alternativa-přes-node-red-a-mqtt)
+8. [Nastavení sériového portu](#nastavení-sériového-portu)
+9. [Integrace do Home Assistant a uživatelské rozhraní](#integrace-do-home-assistant-a-uživatelské-rozhraní)
 10. [Bezpečnostní a ochranné mechanismy](#bezpečnostní-a-ochranné-mechanismy)
 11. [Pevně zakódovaná logika firmwaru PC8002 a specifika řízení](#pevně-zakódovaná-logika-firmwaru-pc8002-a-specifika-řízení)
 12. [Referenční dokumentace](#referenční-dokumentace)
+
+---
+
+## Adaptivní pokojová regulace teploty (diskrétní I-regulace, 6h klouzavý průměr)
+
+Obě varianty nasazení – **Metoda A (HACS)** i **Metoda B (Node-RED a MQTT)** – obsahují plně integrovaný **adaptivní regulátor pokojové teploty (diskrétní integrační `I`-regulátor)** bez nutnosti ručních YAML automatizací či pomocných skriptů, navržený s ohledem na ochranu paměti EEPROM desky PC8002 (nejvýše **2 zápisy denně**, a **0 zápisů**, pokud se zaokrouhlená hodnota nezmění).
+
+### Jak regulace funguje
+1. **6hodinový časově vážený klouzavý průměr**: Regulátor průběžně sleduje vybrané vnitřní čidlo teploty v Home Assistant (při startu načte posledních 6 hodin historie z Home Assistant Recorderu / REST API) a počítá časově vážený 6hodinový průměr (`[Room] Temp - Indoor 6h Average`). Krátkodobé výpadky čidla (`unavailable` / `unknown`) jsou automaticky vynechány.
+2. **Diskrétní integrační (`I`) krok 2× denně**: Dvakrát denně – v časech `[Room] Schedule - Adjust Time 1` (`01:00`) a `[Room] Schedule - Adjust Time 2` (`13:00`) – porovná regulátor `Room Target Setpoint` se 6hodinovým průměrem a přičte krok úměrný odchylce přímo k **aktuálně nastavenému `Heating Setpoint`** (registr `1192`, krok `0.5 °C`):
+
+$$T_{\text{heating,new}} = \text{clamp}\!\Big(\text{round}_{0.5}\big(T_{\text{heating,current}} + I \cdot (T_{\text{room,target}} - \overline{T}_{\text{room,6h}})\big),\ R_{08},\ R_{09}\Big)$$
+
+3. **Proč diskrétní `I`-regulace a nulová trvalá odchylka**: Protože každé vyhodnocení navazuje na předchozí `T_heating_current` místo pevné základny, chová se regulátor jako diskrétní **integrační (`I`)** smyčka. Vzhledem k tomu, že deska PC8002 nemá vestavěnou ekvitermní křivku, která by v mrazech zvyšovala teplotu nízkoteplotní topné vody (viz `R17..R22` níže), dokáže se tato regulace plynule přizpůsobit podzimnímu (`+10 °C`) i mrazivému zimnímu (`-10 °C`) provozu bez trvalé regulační odchylky. Při dosažení `T_room_6h == Room Target Setpoint` je krok `0.0 °C` a nedojde k **žádnému zápisu do EEPROM**.
+4. **Bezpečnostní podmínky**: Vyhodnocení je bezpečně přeskočeno (s důvodem zobrazeným v `[Room] Status - Room Control Status`), pokud je aktivní fyzický LCD ovladač, `Operating Mode` není `Heating` ani `Hot Water + Heating`, `Power State` i `Timer 1 (ON) Enable` jsou vypnuté, neproběhla úvodní synchronizace `Flag 128` nebo chybí platný 6hodinový průměr z pokojového čidla.
+
+### Co je potřeba nastavit (postup pro uživatele)
+Veškerá nastavení pokojového regulátoru jsou uložena lokálně v Home Assistant / retained MQTT stavu (**nulové opotřebení EEPROM** při jejich ladění):
+
+1. **Vyberte pokojové čidlo**: Nastavte **`[Room] Sensor - Indoor Temp Entity`** na entitu vašeho vnitřního teploměru v Home Assistant *(v HACS lze nastavit také přes **Nastavení → Zařízení a služby → Nordline Heat Pump → Configure**)*.
+2. **Nastavte cílovou teplotu v místnosti**: Zadejte požadovanou teplotu do **`Room Target Setpoint`** (výchozí `21.5 °C`).
+3. **Upravte zesílení kroku (`I / Step`)** *(volitelně, výchozí `1.0`)*: Hodnota **`[Room] Control - Integral Gain (I / Step)`** určuje změnu teploty topné vody ve `°C` na `1.0 °C` odchylky v místnosti. Výchozí `1.0` je bezpečný základ; pro akumulační podlahové vytápění lze zvolit `0.5–0.8` (zamezí pomalému překmitu), pro rychlejší radiátory `1.2–2.0`.
+4. **Nastavte dva denní časy vyhodnocení** *(volitelně, výchozí `01:00` a `13:00`)*: Dle potřeby upravte **`[Room] Schedule - Adjust Time 1`** a **`[Room] Schedule - Adjust Time 2`**.
+5. **Zkontrolujte limity vody a LCD ovladač**: Ověřte, že `[Temp] Limit - R08 Min Heating Setpoint` (`Reg 1198`) a `[Temp] Limit - R09 Max Heating Setpoint` (`Reg 1199`) pokrývají požadovaný rozsah topné vody a že je fyzický LCD panel vypnutý, aby měl emulátor povolen zápis do `Reg 1192`.
+6. **Zapněte regulaci**: Přepněte **`Room Temp Control Enable`** na **`ON`**. Výsledek příštího kroku lze kdykoliv předem zkontrolovat v atributu `preview_heating_setpoint` u senzoru `[Room] Temp - Indoor 6h Average`.
+
+### Vestavěné entity (HACS i Node-RED)
+
+| Název entity | Typ | Výchozí | Popis |
+|:---|:---|:---|:---|
+| `Room Temp Control Enable` | `switch` | `OFF` | Hlavní vypínač automatické úpravy `Heating Setpoint` 2× denně |
+| `Room Target Setpoint` | `number` | `21.5 °C` | Požadovaná pokojová teplota (`15.0–28.0 °C`, krok `0.1 °C`) |
+| `[Room] Sensor - Indoor Temp Entity` | `select` | `None` | Výběr entity pokojového teploměru z Home Assistant (v HACS lze nastavit i přes tlačítko **Configure** u integrace) |
+| `[Room] Control - Integral Gain (I / Step)` | `number` | `1.0` | Diskrétní integrační zesílení kroku `I` (změna teploty vody ve `°C` na `1.0 °C` odchylky v místnosti; `0.1–10.0`) |
+| `[Room] Schedule - Adjust Time 1` | `time` | `01:00` | Čas 1. denního vyhodnocení |
+| `[Room] Schedule - Adjust Time 2` | `time` | `13:00` | Čas 2. denního vyhodnocení |
+| `[Room] Temp - Indoor 6h Average` | `sensor` | — | Živý 6hodinový časově vážený průměr (`°C`) + atribut `preview_heating_setpoint` |
+| `[Room] Status - Room Control Status` | `sensor` | — | Diagnostický přehled poslední úpravy nebo důvodu přeskočení |
+
+> [!NOTE]
+> **Automatické načtení senzorů v Node-RED**: V **Metodě B (`flows.json`)** si prvek `[Room] Sensor - Indoor Temp Entity` automaticky načte seznam všech teplotních senzorů z Home Assistant, pokud Node-RED běží jako **Home Assistant Add-on** (`SUPERVISOR_TOKEN`), pokud je v Node-RED připojen balíček `node-red-contrib-home-assistant-websocket`, nebo pokud u samostatného Docker kontejneru nastavíte proměnné prostředí `HA_URL` a `HA_TOKEN` (jako čistě MQTT záloha je podporován i přímý zápis teploty do tématu `nodered/heatpump/nodered_heatpump_001/room/current_temp/set`).
 
 ---
 
@@ -228,12 +269,12 @@ Entity jsou strukturovány tak, aby se na kartách zařízení Home Assistant p�
   - `Fast Mute (8h)`, `Mute Timer Enable / Start / End` (Rychlý tichý režim, plánovač tichého režimu)
   - `Electric Heater`, `Daily Timer 1 & 2 Schedules` (Záložní elektrokotel, denní časovače 1 a 2)
   - `Pump Running Mode / Interval / Duration` (Režim, interval a doba běhu čerpadla)
-  - `Room Temp Control Enable`, `Room Target Setpoint` *(lokální pokojová P-regulace)*
+  - `Room Temp Control Enable`, `Room Target Setpoint` *(lokální adaptivní pokojová I-regulace)*
 - **Konfigurace (88 pokročilých servisních registrů + nastavení `[Room]`)**: Seskupeno podle kategorií s jednotnou předponou:
   - `[System]`, `[Protect]`, `[Fan]`, `[Defrost]`, `[EEV]`, `[Disinf]`, `[Pump]`, `[Temp]`, `[Room]`
 - **Senzory a diagnostika (42 telemetrických senzorů + diagnostika)**:
   - `[Temp]`: `Water (Inlet, Outlet, Boiler)`, `Refrig (Suction, Discharge, Evaporator, Superheat Suction, Superheat Discharge)`, `System (Ambient, Inverter, Module Protection)`
-  - `[Room]`: `Temp - Indoor 6h Average`, `Status - P-Control Status`
+  - `[Room]`: `Temp - Indoor 6h Average`, `Status - Room Control Status`
   - `[Pressure]`: `Refrig - Suction Pressure`, `Refrig - Discharge Pressure`
   - `[Electrical]`: `AC - Input Voltage`, `AC - Input Current`, `DC - Bus Voltage`, `Comp - Compressor Current`
   - `[Fan]`: `Motor - Speed`, `Motor - Speed Set`
@@ -241,36 +282,6 @@ Entity jsou strukturovány tak, aby se na kartách zařízení Home Assistant p�
   - `[System]`: `Status - Freq Set`, `Status - Freq Actual`, `Status - Power ON/OFF`, `Status - Status`
   - `[Output]`: `(1) Compressor` .. `(13) 3-way Valve`
   - `[Alarm]`: `S01 High Pressure` .. `S07 Heater Overload` & `Detail - Code`
-
----
-
-## Pokojová P-regulace teploty topné vody (2× denně, 6h klouzavý průměr)
-
-Obě varianty nasazení – **Metoda A (HACS)** i **Metoda B (Node-RED a MQTT)** – obsahují plně integrovaný **proporcionální (`P`) regulátor pokojové teploty** bez nutnosti ručních YAML automatizací či pomocných skriptů, navržený s ohledem na ochranu paměti EEPROM desky PC8002 (nejvýše **2 zápisy denně**, a **0 zápisů**, pokud se zaokrouhlená hodnota nezmění).
-
-### Řídicí rovnice
-Dvakrát denně (v časech `[Room] Schedule - Adjust Time 1` a `[Room] Schedule - Adjust Time 2`, výchozí `06:00` a `18:00`) regulátor vyhodnotí **časově vážený 6hodinový klouzavý průměr** vybraného vnitřního čidla teploty v Home Assistant (přičemž krátkodobé výpadky `unavailable` / `unknown` jsou bezpečně vynechány) a upraví `Heating Setpoint` (registr `1192`, krok `0.5 °C`) přímo od **aktuálně nastavené hodnoty**:
-
-$$T_{\text{heating,new}} = \text{clamp}\!\Big(\text{round}_{0.5}\big(T_{\text{heating,current}} + P \cdot (T_{\text{room,target}} - \overline{T}_{\text{room,6h}})\big),\ R_{08},\ R_{09}\Big)$$
-
-Protože deska PC8002 nemá vestavěnou ekvitermní křivku, která by v mrazech zvyšovala teplotu nízkoteplotní topné vody (viz `R17..R22` níže), posun od aktuálního `Heating Setpoint` se plynule přizpůsobí podzimnímu (`+10 °C`) i mrazivému zimnímu (`-10 °C`) provozu bez trvalé regulační odchylky, při dosažení `T_room_6h == Room Target Setpoint` drží teplotu beze změny (`0` zápisů do EEPROM) a výsledek vždy omezuje mezi `R08 Min Heating Setpoint` (`Reg 1198`) a `R09 Max Heating Setpoint` (`Reg 1199`).
-
-### Vestavěné entity (HACS i Node-RED)
-Veškerá nastavení pokojového regulátoru jsou uložena lokálně v Home Assistant / retained MQTT stavu (**nulové opotřebení EEPROM** při změně pokojových parametrů):
-
-| Název entity | Typ | Výchozí | Popis |
-|:---|:---|:---|:---|
-| `Room Temp Control Enable` | `switch` | `OFF` | Hlavní vypínač automatické úpravy `Heating Setpoint` 2× denně |
-| `Room Target Setpoint` | `number` | `21.5 °C` | Požadovaná pokojová teplota (`15.0–28.0 °C`, krok `0.1 °C`) |
-| `[Room] Sensor - Indoor Temp Entity` | `select` | `None` | Výběr entity pokojového teploměru z Home Assistant (v HACS lze nastavit i přes tlačítko **Configure** u integrace) |
-| `[Room] PID - Control P Value` | `number` | `1.0` | Proporcionální zesílení kroku `P` (změna teploty vody ve `°C` na `1.0 °C` odchylky v místnosti; `0.1–10.0`) |
-| `[Room] Schedule - Adjust Time 1` | `time` | `06:00` | Čas 1. denního vyhodnocení |
-| `[Room] Schedule - Adjust Time 2` | `time` | `18:00` | Čas 2. denního vyhodnocení |
-| `[Room] Temp - Indoor 6h Average` | `sensor` | — | Živý 6hodinový časově vážený průměr (`°C`) + atribut `preview_heating_setpoint` |
-| `[Room] Status - P-Control Status` | `sensor` | — | Diagnostický přehled poslední úpravy nebo důvodu přeskočení |
-
-> [!NOTE]
-> **Automatické načtení senzorů v Node-RED**: V **Metodě B (`flows.json`)** si prvek `[Room] Sensor - Indoor Temp Entity` automaticky načte seznam všech teplotních senzorů z Home Assistant, pokud Node-RED běží jako **Home Assistant Add-on** (`SUPERVISOR_TOKEN`), pokud je v Node-RED připojen balíček `node-red-contrib-home-assistant-websocket`, nebo pokud u samostatného Docker kontejneru nastavíte proměnné prostředí `HA_URL` a `HA_TOKEN` (jako čistě MQTT záloha je podporován i přímý zápis teploty do tématu `nodered/heatpump/nodered_heatpump_001/room/current_temp/set`).
 
 ---
 
@@ -372,6 +383,7 @@ Firmware PC8002 obsahuje dvě nadřazené ochranné rampy kompresoru, které **z
 
 ## Referenční dokumentace
 
+- **[`PARAMETERS_GUIDE.cz.md`](PARAMETERS_GUIDE.cz.md) / [Anglická verze (`PARAMETERS_GUIDE.md`)](PARAMETERS_GUIDE.md)**: Srozumitelný uživatelský průvodce vysvětlující **každý ovládací prvek, živý senzor (včetně zdravých hodnot), konfigurační registr, bezpečnostní spínač a chybový kód** — co znamená a jak jej bezpečně číst a nastavit.
 - [`heatpump_configuration_registers.cz.txt`](heatpump_configuration_registers.cz.txt) / [Anglická verze (`heatpump_configuration_registers.txt`)](heatpump_configuration_registers.txt): Kompletní servisní mapa 270 registrů, rozsahy parametrů, řídicí logika a matice eskalace chyb (`v1.3.0`).
 - [`heatpump_rs485_protocol_spec.cz.txt`](heatpump_rs485_protocol_spec.cz.txt) / [Anglická verze (`heatpump_rs485_protocol_spec.txt`)](heatpump_rs485_protocol_spec.txt): Podrobná specifikace reverzního inženýrství protokolu Modbus, časování rámců a stavové automaty.
-- [`Nordline_N8A_Manual.pdf`](doc/Nordline_N8A_Manual.pdf) a [`IAW2-0620_1.pdf`](doc/IAW2-0620_1.pdf) (OEM manuál SpacePak SIM / PHNIX PC8002 Inverter Air-to-Water Heat Pump Manual): Oficiální servisní manuály výrobce k desce PC8002 PCB, vysvětlivky parametrů a schémata elektrického zapojení.
+- Výrobní a OEM manuály k desce `PC8002` ve složce [`doc/`](doc/): [`Nordline_N8A_Manual.pdf`](doc/Nordline_N8A_Manual.pdf), [`IAW2-0620_1.pdf`](doc/IAW2-0620_1.pdf), [`econset.pdf`](doc/econset.pdf), [`AutomaticHeating.pdf`](doc/AutomaticHeating.pdf) a [`EvoHwat_h8a.pdf`](doc/EvoHwat_h8a.pdf).

@@ -89,7 +89,7 @@ async def async_setup_entry(
                     controller=rc,
                     entry=entry,
                     unique_suffix="room_control_p_value",
-                    name="[Room] PID - Control P Value",
+                    name="[Room] Control - Integral Gain (I / Step)",
                     option_key=CONF_ROOM_KP,
                     min_val=0.1,
                     max_val=10.0,
@@ -101,6 +101,24 @@ async def async_setup_entry(
                 ),
             ]
         )
+
+    # Clean up any previously registered local COP config entities
+    try:
+        ent_reg = er.async_get(hass)
+        for old_suffix in (
+            "cop_water_flow_rate",
+            "cop_water_pump_power",
+            "cop_heat_strip_power",
+            "cop_aux_heater_power",
+            "cop_delta_t_offset",
+        ):
+            old_eid = ent_reg.async_get_entity_id(
+                "number", DOMAIN, f"nordline_heatpump_{old_suffix}"
+            )
+            if old_eid:
+                ent_reg.async_remove(old_eid)
+    except Exception:
+        pass
 
     async_add_entities(entities)
 

@@ -8,6 +8,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_BAUDRATE, CONF_SERIAL_PORT, DEFAULT_BAUDRATE, DOMAIN
+from .cop_estimator import NordlineCopEstimator
 from .hub import NordlineHeatPumpHub
 from .room_controller import NordlineRoomController
 
@@ -39,7 +40,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hub = NordlineHeatPumpHub(hass, serial_port=serial_port, baudrate=baudrate)
     room_controller = NordlineRoomController(hass, entry, hub)
+    cop_estimator = NordlineCopEstimator(hub)
     hub.room_controller = room_controller
+    hub.cop_estimator = cop_estimator
     hass.data[DOMAIN][entry.entry_id] = hub
 
     # Start serial communication

@@ -233,7 +233,7 @@
         "min": 0,
         "max": 120,
         "step": 1,
-        "mode": "slider",
+        "mode": "box",
         "icon": "mdi:timer-sand",
         "block": 2
     },
@@ -246,7 +246,7 @@
         "min": 0,
         "max": 30,
         "step": 1,
-        "mode": "slider",
+        "mode": "box",
         "icon": "mdi:timer-outline",
         "block": 2
     },
