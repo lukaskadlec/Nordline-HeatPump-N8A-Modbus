@@ -170,6 +170,7 @@ The native custom component (`custom_components/nordline_heatpump`) connects dir
 - **All 109 Registers & 42 Telemetry Sensors**: Automatically creates entities for all parameters.
 - **Built-in Indoor Room Temperature P-Control**: Twice-daily automatic `Heating Setpoint` adjustment driven by the 3-hour time-weighted rolling average of any Home Assistant indoor temperature sensor (zero YAML or external helpers required).
 - **Built-in 10-Second Watchdog**: Auto-detects physical LCD silence and seamlessly takes over.
+- **Live COP, Thermal & Electrical Power Estimation**: Real-time `[System] Efficiency - Estimated COP`, `[System] Power - Estimated Thermal Output` (`W`), and `[System] Power - Estimated Electrical Input` (`W`) with configurable `[COP] Config - Water Flow Rate` (`0` EEPROM writes).
 - **Daily EEPROM Writes Tracking**: Real-time diagnostic sensor monitoring non-volatile memory write operations.
 
 ### Installation via HACS (Recommended):
@@ -273,8 +274,8 @@ Entities are structured so they sort logically on Home Assistant device cards:
   - `Electric Heater`, `Daily Timer 1 & 2 Schedules`
   - `Pump Running Mode / Interval / Duration`
   - `Room Temp Control Enable`, `Room Target Setpoint` *(local Adaptive Room Control)*
-- **Configuration (88 Advanced Registers + `[Room]` Adaptive Control Settings)**: Grouped with category prefixes:
-  - `[System]`, `[Protect]`, `[Fan]`, `[Defrost]`, `[EEV]`, `[Disinf]`, `[Pump]`, `[Temp]`, `[Room]`
+- **Configuration (88 Advanced Registers + `[Room]` & `[COP]` Settings)**: Grouped with category prefixes:
+  - `[System]`, `[Protect]`, `[Fan]`, `[Defrost]`, `[EEV]`, `[Disinf]`, `[Pump]`, `[Temp]`, `[Room]`, `[COP]`
 - **Sensors & Diagnostics (42 Live Telemetry Sensors + Diagnostics)**:
   - `[Temp]`: Water (Inlet, Outlet, Boiler), Refrigerant (Suction, Discharge, Evaporator, Superheats), System (Ambient, Inverter, Module Protection)
   - `[Room]`: `Temp - Indoor 6h Average`, `Status - Room Control Status`
@@ -282,7 +283,7 @@ Entities are structured so they sort logically on Home Assistant device cards:
   - `[Electrical]`: AC Voltage, Current, DC Bus Voltage, Compressor Phase Current
   - `[Fan]`: Fan Speed, Fan Speed Set
   - `[EEV]`: Electronic Expansion Valve Steps
-  - `[System]`: Freq Set, Freq Actual, Power ON/OFF, Status
+  - `[System]`: Freq Set, Freq Actual, Power ON/OFF, Status, Estimated COP, Estimated Thermal Output, Estimated Electrical Input
   - `[Output]`: Digital Relays (1) .. (13)
   - `[Alarm]`: S01 .. S07 Safety Switches & Active Numerical Alarm Code
 

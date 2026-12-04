@@ -24,16 +24,18 @@ DEFAULT_ROOM_ADJUST_TIME_2 = "13:00"
 ROOM_AVG_WINDOW_SECONDS = 6 * 3600  # 6-hour rolling window
 HEATING_SETPOINT_REG = 1192
 
-# Local Estimated COP & Power Fixed Defaults (0 EEPROM writes)
-DEFAULT_COP_FLOW_RATE = 35.0          # L/min (2.1 m³/h)
-DEFAULT_COP_PUMP_POWER = 19.0         # W (Grundfos ALPHA2 32-40)
-DEFAULT_COP_HEAT_STRIP_POWER = 80.0   # W (basepan antifreeze strip O06)
-DEFAULT_COP_CRANKCASE_POWER = 40.0    # W (crankcase heat strip O07)
+# Local Estimated COP & Power Configuration & Fixed Defaults (0 EEPROM writes)
+CONF_COP_FLOW_RATE = "cop_water_flow_lpm"
+DEFAULT_COP_FLOW_RATE = 11.7          # L/min (0.70 m³/h)
+DEFAULT_COP_PUMP_POWER = 19.0         # W (Grundfos ALPHA2 32-40, O02)
+DEFAULT_COP_HEAT_STRIP_POWER = 75.0   # W (basepan antifreeze strip O06)
+DEFAULT_COP_CRANKCASE_POWER = 45.0    # W (crankcase heat strip O07)
 DEFAULT_COP_AUX_HEATER_POWER = 3000.0 # W (auxiliary electric heater O09)
-DEFAULT_COP_PCB_POWER = 15.0          # W (main PCB & valves standby)
+DEFAULT_COP_PCB_POWER = 11.0          # W (main PCB & valves standby)
 DEFAULT_COP_FAN_RATED_POWER = 85.0    # W (at rated 850 rpm)
 DEFAULT_COP_FAN_RATED_RPM = 850.0     # rpm (N8A rated DC fan speed)
-DEFAULT_COP_INVERTER_PF = 0.96        # AC input power factor with PFC enabled
+DEFAULT_COP_INVERTER_PF = 0.98        # Active PFC power factor
+DEFAULT_COP_INVERTER_OFFSET = 150.0   # W (compressor driver shunt offset + PFC/switching losses)
 DEFAULT_COP_DELTA_T_OFFSET = 0.0      # °C (static T02 - T01 zero calibration)
 WATER_CP_W_PER_LPM_K = 69.77          # 4186 J/(kg*K) / 60 s/min
 

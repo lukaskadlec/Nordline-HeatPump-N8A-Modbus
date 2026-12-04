@@ -244,6 +244,11 @@ class NordlineEstimatedCopSensor(NordlineHeatPumpEntity, SensorEntity):
             **res["breakdown"],
         }
 
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to both hub telemetry and flow rate changes."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._estimator.register_callback(self.async_write_ha_state))
+
 
 class NordlineEstimatedThermalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
     """Live estimated thermal heating/cooling output power (W)."""
@@ -279,6 +284,11 @@ class NordlineEstimatedThermalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
             "delta_t_c": res["delta_t_c"],
             "flow_rate_lpm": self._estimator.flow_rate_lpm,
         }
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to both hub telemetry and flow rate changes."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._estimator.register_callback(self.async_write_ha_state))
 
 
 class NordlineEstimatedElectricalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
@@ -372,6 +382,11 @@ class NordlineEstimatedCopSensor(NordlineHeatPumpEntity, SensorEntity):
             **res["breakdown"],
         }
 
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to both hub telemetry and flow rate changes."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._estimator.register_callback(self.async_write_ha_state))
+
 
 class NordlineEstimatedThermalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
     """Live estimated thermal heating/cooling output power (W)."""
@@ -407,6 +422,11 @@ class NordlineEstimatedThermalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
             "delta_t_c": res["delta_t_c"],
             "flow_rate_lpm": self._estimator.flow_rate_lpm,
         }
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to both hub telemetry and flow rate changes."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._estimator.register_callback(self.async_write_ha_state))
 
 
 class NordlineEstimatedElectricalPowerSensor(NordlineHeatPumpEntity, SensorEntity):

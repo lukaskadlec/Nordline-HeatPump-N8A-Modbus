@@ -25,10 +25,13 @@ PLATFORMS: list[Platform] = [
 
 
 async def _async_update_options(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Apply updated options to the active room controller without serial reconnect."""
+    """Apply updated options to active controllers without serial reconnect."""
     hub: NordlineHeatPumpHub | None = hass.data.get(DOMAIN, {}).get(entry.entry_id)
-    if hub is not None and hub.room_controller is not None:
-        await hub.room_controller.async_apply_options(dict(entry.options))
+    if hub is not None:
+        if hub.room_controller is not None:
+            await hub.room_controller.async_apply_options(dict(entry.options))
+        if hub.cop_estimator is not None:
+            await hub.cop_estimator.async_apply_options(dict(entry.options))
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -40,7 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hub = NordlineHeatPumpHub(hass, serial_port=serial_port, baudrate=baudrate)
     room_controller = NordlineRoomController(hass, entry, hub)
-    cop_estimator = NordlineCopEstimator(hub)
+    cop_estimator = NordlineCopEstimator(hass, entry, hub)
     hub.room_controller = room_controller
     hub.cop_estimator = cop_estimator
     hass.data[DOMAIN][entry.entry_id] = hub

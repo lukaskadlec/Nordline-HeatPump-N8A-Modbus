@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+import logging
+from typing import TYPE_CHECKING, Any, Callable
 
 from .const import (
+    CONF_COP_FLOW_RATE,
     DEFAULT_COP_AUX_HEATER_POWER,
     DEFAULT_COP_CRANKCASE_POWER,
     DEFAULT_COP_DELTA_T_OFFSET,
@@ -12,12 +14,20 @@ from .const import (
     DEFAULT_COP_FAN_RATED_RPM,
     DEFAULT_COP_FLOW_RATE,
     DEFAULT_COP_HEAT_STRIP_POWER,
+    DEFAULT_COP_INVERTER_OFFSET,
     DEFAULT_COP_INVERTER_PF,
     DEFAULT_COP_PCB_POWER,
     DEFAULT_COP_PUMP_POWER,
     WATER_CP_W_PER_LPM_K,
 )
-from .hub import NordlineHeatPumpHub
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+    from homeassistant.core import HomeAssistant
+
+    from .hub import NordlineHeatPumpHub
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def compute_cop_metrics(
@@ -47,9 +57,15 @@ def compute_cop_metrics(
     aux_heater_on = bool(telemetry.get("Auxiliary Electric Heater (O09)"))
 
     # Electrical input power breakdown (W)
+    comp_running = freq_actual is not None and float(freq_actual) > 0
     p_inv = 0.0
-    if ac_v is not None and ac_i is not None and ac_v > 0 and ac_i > 0:
-        p_inv = float(ac_v) * float(ac_i) * DEFAULT_COP_INVERTER_PF
+    if comp_running or (ac_v is not None and ac_i is not None and ac_v > 0 and ac_i > 0):
+        vi = (
+            (float(ac_v) * float(ac_i))
+            if (ac_v is not None and ac_i is not None and ac_v > 0 and ac_i > 0)
+            else 0.0
+        )
+        p_inv = vi * DEFAULT_COP_INVERTER_PF + DEFAULT_COP_INVERTER_OFFSET
 
     p_fan = 0.0
     if fan_rpm is not None and fan_rpm > 0:
@@ -65,7 +81,6 @@ def compute_cop_metrics(
     p_elec = round(p_inv + p_fan + p_pump + p_basepan + p_crank + p_aux + p_pcb, 1)
 
     # Determine thermal output & COP
-    comp_running = freq_actual is not None and float(freq_actual) > 0
     is_cooling_mode = (
         operating_mode in ("Cooling", "Hot Water + Cooling") and not valve_3w_on
     )
@@ -118,16 +133,58 @@ def compute_cop_metrics(
 
 
 class NordlineCopEstimator:
-    """Computes live estimated COP and power metrics using fixed defaults (0 EEPROM writes)."""
+    """Stores configurable water flow rate (0 EEPROM writes) and computes live COP/power."""
 
-    def __init__(self, hub: NordlineHeatPumpHub) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        hub: NordlineHeatPumpHub,
+    ) -> None:
         """Initialize the local COP estimator."""
+        self.hass = hass
+        self.entry = entry
         self.hub = hub
-        self.flow_rate_lpm: float = DEFAULT_COP_FLOW_RATE
+        self._callbacks: set[Callable[[], None]] = set()
+
+        opts = dict(entry.options)
+        self.flow_rate_lpm: float = float(opts.get(CONF_COP_FLOW_RATE, DEFAULT_COP_FLOW_RATE))
         self.pump_power_w: float = DEFAULT_COP_PUMP_POWER
         self.heat_strip_power_w: float = DEFAULT_COP_HEAT_STRIP_POWER
         self.aux_heater_power_w: float = DEFAULT_COP_AUX_HEATER_POWER
         self.delta_t_offset_c: float = DEFAULT_COP_DELTA_T_OFFSET
+
+    def register_callback(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """Register callback notified when water flow rate changes."""
+        self._callbacks.add(callback)
+
+        def _remove() -> None:
+            self._callbacks.discard(callback)
+
+        return _remove
+
+    def _notify(self) -> None:
+        for cb in list(self._callbacks):
+            try:
+                cb()
+            except Exception as err:
+                _LOGGER.error("Error in COP estimator callback: %s", err)
+
+    async def async_set_flow_rate(self, value: float, persist: bool = True) -> None:
+        """Update local water flow rate (L/min)."""
+        self.flow_rate_lpm = round(max(1.0, min(50.0, float(value))), 1)
+        if persist:
+            new_options = dict(self.entry.options)
+            if new_options.get(CONF_COP_FLOW_RATE) != self.flow_rate_lpm:
+                new_options[CONF_COP_FLOW_RATE] = self.flow_rate_lpm
+                self.hass.config_entries.async_update_entry(self.entry, options=new_options)
+        self._notify()
+
+    async def async_apply_options(self, options: dict[str, Any]) -> None:
+        """Reload flow rate from updated entry options."""
+        if CONF_COP_FLOW_RATE in options:
+            self.flow_rate_lpm = float(options[CONF_COP_FLOW_RATE])
+        self._notify()
 
     def calculate(self) -> dict[str, Any]:
         """Compute live COP and power metrics from hub telemetry."""

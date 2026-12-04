@@ -168,6 +168,7 @@ Nativní uživatelská komponenta (`custom_components/nordline_heatpump`) komuni
 - **Všech 109 registrů a 42 telemetrických senzorů**: Automaticky vytvoří přehledné entity pro veškeré parametry.
 - **Vestavěná pokojová P-regulace (`Room Temp Control Enable`)**: Automatická úprava `Heating Setpoint` 2× denně podle časově váženého 3hodinového klouzavého průměru vybraného pokojového čidla teploty v Home Assistant (bez nutnosti psát YAML skripty či pomocníky).
 - **Vestavěný 10sekundový watchdog**: Automaticky detekuje ticho fyzického LCD panelu a hladce převezme řízení.
+- **Výpočet COP, tepelného výkonu a elektrického příkonu v reálném čase**: Senzory `[System] Efficiency - Estimated COP`, `[System] Power - Estimated Thermal Output` (`W`) a `[System] Power - Estimated Electrical Input` (`W`) s nastavitelným průtokem `[COP] Config - Water Flow Rate` (`0` zápisů do EEPROM).
 - **Sledování zápisů do EEPROM (`Daily EEPROM Writes`)**: Diagnostický senzor počítající denní zápisy do energeticky nezávislé paměti.
 
 ### Instalace přes HACS (Doporučeno):
@@ -270,8 +271,8 @@ Entity jsou strukturovány tak, aby se na kartách zařízení Home Assistant p�
   - `Electric Heater`, `Daily Timer 1 & 2 Schedules` (Záložní elektrokotel, denní časovače 1 a 2)
   - `Pump Running Mode / Interval / Duration` (Režim, interval a doba běhu čerpadla)
   - `Room Temp Control Enable`, `Room Target Setpoint` *(lokální adaptivní pokojová I-regulace)*
-- **Konfigurace (88 pokročilých servisních registrů + nastavení `[Room]`)**: Seskupeno podle kategorií s jednotnou předponou:
-  - `[System]`, `[Protect]`, `[Fan]`, `[Defrost]`, `[EEV]`, `[Disinf]`, `[Pump]`, `[Temp]`, `[Room]`
+- **Konfigurace (88 pokročilých servisních registrů + nastavení `[Room]` a `[COP]`)**: Seskupeno podle kategorií s jednotnou předponou:
+  - `[System]`, `[Protect]`, `[Fan]`, `[Defrost]`, `[EEV]`, `[Disinf]`, `[Pump]`, `[Temp]`, `[Room]`, `[COP]`
 - **Senzory a diagnostika (42 telemetrických senzorů + diagnostika)**:
   - `[Temp]`: `Water (Inlet, Outlet, Boiler)`, `Refrig (Suction, Discharge, Evaporator, Superheat Suction, Superheat Discharge)`, `System (Ambient, Inverter, Module Protection)`
   - `[Room]`: `Temp - Indoor 6h Average`, `Status - Room Control Status`
@@ -279,7 +280,7 @@ Entity jsou strukturovány tak, aby se na kartách zařízení Home Assistant p�
   - `[Electrical]`: `AC - Input Voltage`, `AC - Input Current`, `DC - Bus Voltage`, `Comp - Compressor Current`
   - `[Fan]`: `Motor - Speed`, `Motor - Speed Set`
   - `[EEV]`: `Valve - Steps`
-  - `[System]`: `Status - Freq Set`, `Status - Freq Actual`, `Status - Power ON/OFF`, `Status - Status`
+  - `[System]`: `Status - Freq Set`, `Status - Freq Actual`, `Status - Power ON/OFF`, `Status - Status`, `Efficiency - Estimated COP`, `Power - Estimated Thermal Output`, `Power - Estimated Electrical Input`
   - `[Output]`: `(1) Compressor` .. `(13) 3-way Valve`
   - `[Alarm]`: `S01 High Pressure` .. `S07 Heater Overload` & `Detail - Code`
 
