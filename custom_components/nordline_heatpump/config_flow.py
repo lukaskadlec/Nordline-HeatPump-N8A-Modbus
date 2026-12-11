@@ -114,9 +114,9 @@ class NordlineHeatPumpOptionsFlow(config_entries.OptionsFlow):
             t1 = format_hhmm(parse_hhmm(user_input.get(CONF_ROOM_ADJUST_TIME_1), DEFAULT_ROOM_ADJUST_TIME_1))
             t2 = format_hhmm(parse_hhmm(user_input.get(CONF_ROOM_ADJUST_TIME_2), DEFAULT_ROOM_ADJUST_TIME_2))
 
-            return self.async_create_entry(
-                title="",
-                data={
+            new_options = dict(self._entry.options) if self._entry is not None else {}
+            new_options.update(
+                {
                     CONF_ROOM_CONTROL_ENABLE: bool(
                         user_input.get(CONF_ROOM_CONTROL_ENABLE, DEFAULT_ROOM_CONTROL_ENABLE)
                     ),
@@ -127,8 +127,9 @@ class NordlineHeatPumpOptionsFlow(config_entries.OptionsFlow):
                     CONF_ROOM_KP: round(float(user_input.get(CONF_ROOM_KP, DEFAULT_ROOM_KP)), 2),
                     CONF_ROOM_ADJUST_TIME_1: t1,
                     CONF_ROOM_ADJUST_TIME_2: t2,
-                },
+                }
             )
+            return self.async_create_entry(title="", data=new_options)
 
         opts = dict(self._entry.options) if self._entry is not None else {}
         hub = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id) if self._entry else None

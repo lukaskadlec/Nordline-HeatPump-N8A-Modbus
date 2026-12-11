@@ -77,7 +77,7 @@ Menu Passwords & Special Display Functions on LCD Controller (IAW2-0620_1.pdf pp
 
 
 --------------------------------------------------------------------------------
-2.1 HOME ASSISTANT MQTT DISCOVERY NAMING & SORTING TAXONOMY
+2.1 HOME ASSISTANT ENTITY NAMING & SORTING TAXONOMY
 --------------------------------------------------------------------------------
 To ensure logical grouping and alphabetical sorting on Home Assistant device cards,
 all 109 configuration registers and 41 status/telemetry sensors follow a structured

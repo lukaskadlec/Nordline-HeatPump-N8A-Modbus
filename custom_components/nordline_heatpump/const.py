@@ -27,6 +27,8 @@ HEATING_SETPOINT_REG = 1192
 # Local Estimated COP & Power Configuration & Fixed Defaults (0 EEPROM writes)
 CONF_COP_FLOW_RATE = "cop_water_flow_lpm"
 DEFAULT_COP_FLOW_RATE = 11.7          # L/min (0.70 m³/h)
+CONF_COP_DHW_FLOW_RATE = "cop_dhw_water_flow_lpm"
+DEFAULT_COP_DHW_FLOW_RATE = 18.33     # L/min (1.10 m³/h)
 DEFAULT_COP_PUMP_POWER = 19.0         # W (Grundfos ALPHA2 32-40, O02)
 DEFAULT_COP_HEAT_STRIP_POWER = 75.0   # W (basepan antifreeze strip O06)
 DEFAULT_COP_CRANKCASE_POWER = 45.0    # W (crankcase heat strip O07)

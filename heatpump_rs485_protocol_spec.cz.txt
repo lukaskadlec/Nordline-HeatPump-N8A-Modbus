@@ -41,9 +41,9 @@ OBSAH
    6.1 Provozní stavy a přechody
    6.2 Automatická synchronizace při startu (Flag 128) a ochrana proti zápisu
    6.3 Koexistence na sběrnici a ochrana fyzického LCD (10sekundový watchdog)
-7. PASIVNÍ ODPOSLECH A POZNÁMKY K INTEGRACI DO HOME ASSISTANT / MQTT
+7. PASIVNÍ ODPOSLECH A POZNÁMKY K INTEGRACI DO HOME ASSISTANT
    7.1 Pasivní odposlech a telemetrické veličiny (Vysílání část A a B)
-   7.2 Obousměrná integrace konfiguračních registrů přes Home Assistant MQTT
+   7.2 Obousměrná integrace konfiguračních registrů do Home Assistant
 8. PŘÍKLADY SUROVÝCH RÁMCŮ V HEX/DEC VČETNĚ OVĚŘENÍ CRC
 9. PRACOVNÍ POSTUP OBJEVOVÁNÍ PARAMETRŮ (DIFF-LOGGING V BĚŽNÉM PROVOZU)
 
@@ -705,17 +705,16 @@ Zapojení svorek a zatížitelnost:
 Aby se zabránilo přepsání nastavení tepelného čerpadla prázdnými nebo nulovými výchozími hodnotami:
 
 1. Automatické vyčtení při spuštění (Flag 128):
-   - Při startu Node-RED se do 0,5 s spustí automatický injektážní impulz.
-   - Zařadí do fronty Flag 128 (0x8000) a nastaví `lcd_config_initialized = false`.
-   - Při nejbližším dotazu odešle Flag 128 Masteru.
-   - Master přenese všech 270 skutečných parametrů do paměti Node-RED.
-   - Po přijetí závěrečného potvrzení se nastaví `lcd_config_initialized = true`.
+   - Při startu emulátoru LCD se automaticky zařadí do fronty Flag 128 (0x8000)
+     a nastaví se `lcd_config_initialized = False`.
+   - Při nejbližším dotazu odešle emulátor Flag 128 Masteru.
+   - Master přenese všech 270 skutečných parametrů do paměti emulátoru.
+   - Po přijetí závěrečného potvrzení se nastaví `lcd_config_initialized = True`.
 
 2. Ochrana proti neoprávněnému zápisu:
    - Jakýkoliv pokus o změnu registrů (Příznaky 2, 4 nebo 8) je přísně BLOKOVÁN,
-     dokud není `lcd_config_initialized === true`.
-   - Zablokované požadavky zapíší varování do logu a vrátí chybový objekt:
-     `{ error: "CONFIGURATION_NOT_INITIALIZED", message: "..." }`.
+     dokud není `lcd_config_initialized == True`.
+   - Zablokované požadavky jsou ignorovány a zapíší varování do logu.
    - Po inicializaci slouží živé hodnoty vyčtené při Flag 128 jako základ,
      přičemž se upravují pouze explicitně požadované registry.
 
@@ -723,58 +722,52 @@ Aby se zabránilo přepsání nastavení tepelného čerpadla prázdnými nebo n
 6.3 Koexistence na sběrnici a ochrana fyzického LCD (10sekundový watchdog)
 --------------------------------------------------------------------------------
 Pro zamezení elektrických kolizí transceiverů na sdílené lince RS-485 mezi
-fyzickým nástěnným LCD ovladačem (Slave 1) a emulátorem LCD v Node-RED:
+fyzickým nástěnným LCD ovladačem (Slave 1) a softwarovým emulátorem LCD:
 
 1. Problém elektrických kolizí na RS-485:
    - Master periodicky každou ~1 sekundu dotazuje Slave 1 dotazem:
      `[01, 03, 0B, B9, 00, 15]` (FC 03, Reg 3001, Počet 21).
-   - Pokud by fyzický LCD ovladač i emulátor v Node-RED zkusily odpovědět současně,
+   - Pokud by fyzický LCD ovladač i softwarový emulátor zkusily odpovědět současně,
      souběh obou budičů zkreslí napěťové úrovně na vodičích A/B, což způsobí
      chyby rámce (framing errors) a neplatný kontrolní součet CRC.
 
 2. Dynamický mechanismus 10sekundového watchdogu:
-   Node-RED implementuje aktivní watchdog mezi uzlem "msg type 01,03,42 Display Reply"
-   (ID: `e5329555f3bee408`) a "LCD Emulator (Slave 1 Responder)" (ID: `b1569ee02102ae62`):
+   Integrace pro Home Assistant implementuje aktivní 10sekundový watchdog ticha:
 
    a. Detekce provozu z fyzického LCD:
-      - Uzel Display Reply sleduje všechny příchozí pakety ze sběrnice.
+      - Přijímač sběrnice sleduje všechny příchozí pakety.
       - Když z fyzického LCD dorazí odpověď začínající `[01, 03, 42]`:
-        * Okamžitě deaktivuje emulaci: `flow.set("lcd_emulator_enabled", false)`
-        * Uloží časové razítko: `flow.set("lcd_display_reply_last_seen", Date.now())`
-        * Aktualizuje vizuální stav uzlu: "Real LCD active (Emulation disabled)" (zelená tečka)
-        * Restartuje 10sekundový časovač ticha (`setTimeout`) v kontextové paměti.
+        * Okamžitě deaktivuje emulaci (`lcd_emulator_enabled = False`)
+        * Uloží časové razítko (`lcd_display_reply_last_seen`)
+        * Aktualizuje stav na `"Physical LCD Wall Unit Active"`
+        * Restartuje 10sekundový časovač ticha.
 
    b. Spuštění po 10 sekundách ticha (Automatické převzetí řízení):
       - Pokud po dobu 10 sekund nedorazí žádný paket `[01, 03, 42]` (např. fyzický
         displej byl odpojen, vypnut přídavným vypínačem nebo není přítomen):
         * 10sekundový časovač vyprší.
-        * Povolí emulaci: `flow.set("lcd_emulator_enabled", true)`
-        * Aktualizuje vizuální stav uzlu: "No reply for 10s -> Emulation enabled" (žlutý kroužek)
+        * Povolí emulaci (`lcd_emulator_enabled = True`)
+        * Aktualizuje stav na `"Emulated (HA Responder)"`
         * Emulátor LCD plynule převezme odpovídání na dotazy Masteru pro Slave 1.
 
    c. Okamžité vypnutí při opětovném zapnutí fyzického panelu:
       - Pokud je fyzický displej kdykoliv znovu připojen nebo zapnut vypínačem, hned
-        první přijatý paket `[01, 03, 42]` okamžitě deaktivuje emulaci:
-        `flow.set("lcd_emulator_enabled", false)`, čímž je zaručena nulová kolize na sběrnici.
+        první přijatý paket `[01, 03, 42]` okamžitě deaktivuje emulaci
+        (`lcd_emulator_enabled = False`), čímž je zaručena nulová kolize na sběrnici.
 
-3. Dvoustupňová bezpečnostní pojistka v emulátoru (Uzel `b1569ee02102ae62`):
-   - Před každou odpovědí na dotaz Masteru zkontroluje emulátor uplynulý čas odmlky:
-     ```javascript
-     const timeSinceReply = Date.now() - (flow.get("lcd_display_reply_last_seen") || 0);
-     if (timeSinceReply < 10000) {
-         flow.set("lcd_emulator_enabled", false);
-         return null; // Ticho na sběrnici
-     }
-     ```
-   - Ochranná lhůta při startu: Při spuštění nebo nasazení toku je vynucena 10sekundová
-     ochranná lhůta ticha (`flow.set("lcd_display_reply_last_seen", Date.now())`),
-     aby Node-RED nejprve pasivně vyčkal, zda na sběrnici neodpovídá skutečný displej.
-   - Bezpečnost příkazů: Počáteční injektáž Flag 128 (0x8000) pouze připraví požadavek
-     do paměti, aniž by předčasně porušila 10sekundové vyhodnocení ticha.
+3. Dvoustupňová bezpečnostní pojistka v emulátoru:
+   - Před každou odpovědí na dotaz Masteru zkontroluje emulátor uplynulý čas odmlky
+     od `lcd_display_reply_last_seen`; pokud je kratší než 10 sekund, emulace zůstává
+     vypnutá a žádný rámec se nevysílá.
+   - Ochranná lhůta při startu: Při spuštění integrace je vynucena 10sekundová
+     ochranná lhůta ticha, aby integrace nejprve pasivně ověřila, zda na sběrnici
+     neodpovídá skutečný displej.
+   - Bezpečnost příkazů: Počáteční požadavek Flag 128 (0x8000) se pouze zařadí
+     do paměti, aniž by předčasně porušil 10sekundové vyhodnocení ticha.
 
 
 ================================================================================
-7. PASIVNÍ ODPOSLECH A POZNÁMKY K INTEGRACI DO HOME ASSISTANT / MQTT
+7. PASIVNÍ ODPOSLECH A POZNÁMKY K INTEGRACI DO HOME ASSISTANT
 ================================================================================
 
 --------------------------------------------------------------------------------
@@ -786,7 +779,7 @@ Pokud je vaším cílem monitorovat a grafovat provozní veličiny v Home Assist
 3. Naslouchejte rámcům začínajícím:
    `[00, 16, 07, 209]` -> `[0x00, 0x10, 0x07, 0xD1]` (Broadcast část A).
 4. Extrahujte registry pomocí offsetů definovaných v sekcích 5.1 a 5.2.
-5. Publikujte do Home Assistant přes MQTT Discovery:
+5. Zpřístupněte senzory přímo přes nativní integraci pro Home Assistant:
    - Senzory: Logická funkční taxonomie:
      * Teploty vody: `[Temp] Water - Inlet`, `[Temp] Water - Outlet`, `[Temp] Water - Boiler`
      * Teploty chladiva: `[Temp] Refrig - Suction`, `Discharge`, `Evaporator`, `Superheat Suction`, `Superheat Discharge`
@@ -799,31 +792,19 @@ Pokud je vaším cílem monitorovat a grafovat provozní veličiny v Home Assist
    - Binární senzory a relé:
      * Relé: `[Output] (1) Compressor` .. `[Output] (13) 3-way Valve`
      * Alarmy: `[Alarm] S01 High Pressure` .. `[Alarm] S07 Heater Overload`, `[Alarm] Detail - Code`
-   - Stavové téma MQTT: `nodered/heatpump/nodered_heatpump_001/state` (neperzistentní, perioda 10 s).
 
 --------------------------------------------------------------------------------
-7.2 Obousměrná integrace konfiguračních registrů přes Home Assistant MQTT
+7.2 Obousměrná integrace konfiguračních registrů do Home Assistant
 --------------------------------------------------------------------------------
 Pro konfigurační registry (jako jsou cílové žádané teploty, limity a topné křivky)
-poskytuje Node-RED obousměrnou synchronizaci pomocí Home Assistant MQTT Discovery:
+poskytuje nativní integrace pro Home Assistant přímou obousměrnou synchronizaci:
 
-1. Architektura zařízení a témat:
-   - Identifikátor zařízení: `nodered_heatpump_001` (Heat Pump)
-   - Téma stavu konfigurace: `nodered/heatpump/nodered_heatpump_001/config_state`
-     * Retained: TRUE (přetrvává i po restartu Home Assistant a Node-RED).
-     * Zpráva: JSON objekt se všemi známými konfiguračními klíči a ID registrů:
-       např. `{"boiler_target_temp": 50.0, "1191": 50.0}`
-   - Příkazové téma pro nastavení: `nodered/heatpump/nodered_heatpump_001/config/<reg>/set`
-     * Příchozí MQTT téma odebírané uzlem v Node-RED.
-     * Když uživatel změní parametr v HA, HA publikuje hodnotu (např. "52.0" nebo "ON").
-
-2. Taxonomie pojmenování, seskupení a Entity ID v Home Assistant:
+1. Taxonomie pojmenování a seskupení entit v Home Assistant:
    Pro zajištění přehledného uspořádání a abecedního řazení na kartách Home Assistant:
    - Karta Ovládání (Controls - 21 hlavních ovládacích prvků):
      Čisté názvy bez závorek: `Power State`, `Operating Mode`, `Heating Setpoint`,
      `Hot Water Setpoint`, `Cooling Setpoint`, `Timer 1 (ON) Enable`, `Fast Mute (8h)` atd.
-     Entity ID: `switch.hp_power_state`, `select.hp_operating_mode`, `number.hp_boiler_target_temp` atd.
-   - Karta Konfigurace (Configuration - 88 pokročilých registrů s `entityCategory: "config"`):
+   - Karta Konfigurace (Configuration - 88 pokročilých registrů s `EntityCategory.CONFIG`):
      Standardizovaný formát: `"[Skupina] Podskupina - ID Název"`
      Odpovídá záložkám na LCD ovladači:
      * `[System]`  (Skupina H): např. `[System] General - H01 Auto Start`, `[System] Inverter - H06 Frequency Control P Value`
@@ -834,29 +815,24 @@ poskytuje Node-RED obousměrnou synchronizaci pomocí Home Assistant MQTT Discov
      * `[Disinf]`  (Skupina G): např. `[Disinf] Target - G01 Disinfection Setpoint`, `[Disinf] Schedule - G04 Work Cycle`
      * `[Pump]`    (Skupina P): např. `[Pump] Timing - P04 Pump Advanced Start Time`, `[Pump] Manual - P05 Pump Manual-control`
      * `[Temp]`    (Skupina R): např. `[Temp] Diff - R04 Power-on Return Diff`, `[Temp] Curve - R17 Compensation-ON Low AT`
-     Entity ID (`object_id`): Generováno jako `hp_<slug>` (např. `number.hp_temp_curve_r17_compensation_on_low_at`).
 
-3. Příklad registrovaného parametru: Reg 1191 (Požadovaná teplota TUV):
+2. Příklad registrovaného parametru: Reg 1191 (Požadovaná teplota TUV):
    - Registr: 1191 (Blok nastavení 3: 1181..1270).
    - Měřítko: Násobek 10 (`500` = `50.0 °C`).
-   - Entita HA: `number.hp_hot_water_setpoint` (komponenta MQTT Number).
+   - Entita HA: `Hot Water Setpoint` (entita Number).
    - Jednotka: `°C`, Třída zařízení: `temperature`, Ikona: `mdi:water-boiler`.
    - Rozsah: Min 40.0 °C, Max 65.0 °C, Krok: 0.5 °C, Režim: `box`.
-   - Konfigurační téma Discovery: `homeassistant/number/nodered_heatpump_001_reg_1191_boiler_target_temp/config`
 
-4. Sekvence obousměrného zápisu:
-   a. Uživatel změní v HA teplotu na 52.0 °C.
-   b. HA publikuje "52.0" do `nodered/heatpump/nodered_heatpump_001/config/1191/set`.
-   c. Node-RED ověří `flow.get("lcd_config_initialized") === true` (bezpečnostní zámek Flag 128).
-   d. Node-RED převede číslo s plovoucí řádovou čárkou na celé číslo: `52.0 / 0.1 = 520`.
-   e. Node-RED aktualizuje `lcd_config_registers_block3[1191] = 520` a nastaví `lcd_event_flag = 8`.
-   f. Node-RED okamžitě odešle aktualizovaný perzistentní stav `52.0` do `config_state`.
-   g. Při nejbližším dotazu Masteru (do 1 s) Slave 1 odpoví s příznakem Flag 8.
-   h. Master vyčte Blok 3 (FC 03) nebo zapíše Blok 3 (FC 16), čímž synchronizuje novou žádanou hodnotu.
-
-5. Architektura v Node-RED:
-   Uzel "Create HA mqtt device" (`a671a68f7d9c1dfb`) dynamicky generuje veškeré zprávy
-   Discovery z polí `sensorMap` a `configRegisterList`, což zajišťuje automatickou synchronizaci entit.
+3. Sekvence obousměrného zápisu:
+   a. Uživatel změní v Home Assistant teplotu na 52.0 °C.
+   b. Integrace ověří `lcd_config_initialized == True` (bezpečnostní zámek Flag 128)
+      a aktivní stav emulace.
+   c. Převede hodnotu na celé číslo: `52.0 / 0.1 = 520`.
+   d. Aktualizuje mezipaměť Bloku 3 (`1191 = 520`), aktivuje 5sekundový ochranný
+      zámek zápisu a nastaví `lcd_event_flag = 8`.
+   e. Při nejbližším dotazu Masteru (do 1 s) Slave 1 odpoví s příznakem Flag 8.
+   f. Master vyčte Blok 3 (FC 03) nebo zapíše Blok 3 (FC 16), čímž synchronizuje novou
+      žádanou hodnotu a potvrdí vymazáním Registru 3011.
 
 
 ================================================================================
@@ -951,28 +927,23 @@ Hex: 01 10 0B C3 00 01 F3 D1
 ================================================================================
 9. PRACOVNÍ POSTUP OBJEVOVÁNÍ PARAMETRŮ (DIFF-LOGGING V BĚŽNÉM PROVOZU)
 ================================================================================
-Pro jednoznačnou identifikaci neznámých konfiguračních registrů je v Node-RED
-implementováno pasivní diff-logování:
+Pro jednoznačnou identifikaci neznámých konfiguračních registrů lze při aktivním
+fyzickém LCD panelu použít pasivní diff-logování na sběrnici RS-485:
 
 1. Příprava:
    - Řídicí deska čerpadla i reálný LCD panel běžně komunikují po lince RS-485.
-   - Node-RED běží s aktivovaným 10sekundovým watchdogem:
-     * Dokud reálný LCD panel odpovídá pakety `[01, 03, 42]`, emulace zůstává
-       automaticky VYPNUTÁ, což zaručuje 100% pasivní odposlech bez jakéhokoliv
-       rizika kolize na sběrnici.
-     * Pokud je reálný LCD panel odpojen na >10 s, Node-RED plynule převezme emulaci.
-   - Uzel "Detect & Log Config Register Changes" naslouchá příchozím rámcům.
+   - Připojte pasivní RS-485 odposlech (100% režim jen pro čtení / emulace vypnuta,
+     dokud fyzický LCD panel odpovídá pakety `[01, 03, 42]`, bez rizika kolize).
 
 2. Postup:
-   - Při prvním přijatém paketu pro každý blok se v paměti vytvoří výchozí snímek
-     (baseline snapshot) zaznamenávající všechny nenulové hodnoty.
+   - Zachyťte výchozí snímek (baseline snapshot) každého 90registrového bloku
+     nastavení (Bloky 1, 2 a 3: Reg 1001..1090, 1091..1180, 1181..1270).
    - Přejděte k fyzickému nástěnnému LCD ovladači a změňte JEDINÝ parametr
      (např. změňte cílovou teplotu TUV z 50 °C na 52 °C, nebo sklon topné křivky).
    - Potvrďte a uložte nastavení na LCD ovladači.
    - LCD ovladač odešle aktualizovaný 180bajtový blok dat Masteru.
-   - Diff logger porovná 90 registrů s předchozím uloženým snímkem.
-   - Do ladicího okna Node-RED i do souboru `/data/log/config_changes.txt` zapíše
-     okamžitý řádek s rozdílem hodnot:
+   - Porovnejte 90 registrů s předchozím snímkem a odečtěte přesnou adresu registru,
+     změnu surové hodnoty a měřítko:
 
      Příklad výstupu:
      2026-10-01 12:50:33 | [CONFIG CHANGED] Block 1 (Reg 1001-1090 / Flag 2) via FC 16 Write [1 change(s)]: Reg 1040: 50 -> 52 (Diff: +2 | Hex: 0x0032->0x0034)
@@ -982,12 +953,6 @@ implementováno pasivní diff-logování:
       je žádaná teplota TUV; porovnání s oficiálním manuálem jednoznačně prokázalo,
       že Registr 1040 je Parametr A01 (Protimrazová teplota, 5.0 °C -> 5.2 °C),
       zatímco žádaná teplota TUV sídlí v Registru 1191 (Parametr R01 v Bloku 3).]
-
-3. Údržba logovacího souboru:
-   - Cesta k souboru: `/data/log/config_changes.txt`
-   - Pomocí uzlu "delete" v Node-RED můžete logovací soubor kdykoli vymazat.
-   - Pomocí injektážního uzlu "Reset diff baseline snapshots" můžete znovu inicializovat
-     výchozí snímky parametrů.
 
 ================================================================================
 KONEC SPECIFIKAČNÍHO SOUBORU

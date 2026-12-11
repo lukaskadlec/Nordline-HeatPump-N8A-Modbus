@@ -6,10 +6,12 @@ import logging
 from typing import TYPE_CHECKING, Any, Callable
 
 from .const import (
+    CONF_COP_DHW_FLOW_RATE,
     CONF_COP_FLOW_RATE,
     DEFAULT_COP_AUX_HEATER_POWER,
     DEFAULT_COP_CRANKCASE_POWER,
     DEFAULT_COP_DELTA_T_OFFSET,
+    DEFAULT_COP_DHW_FLOW_RATE,
     DEFAULT_COP_FAN_RATED_POWER,
     DEFAULT_COP_FAN_RATED_RPM,
     DEFAULT_COP_FLOW_RATE,
@@ -34,6 +36,7 @@ def compute_cop_metrics(
     telemetry: dict[str, Any],
     operating_mode: str | None,
     flow_rate_lpm: float = DEFAULT_COP_FLOW_RATE,
+    dhw_flow_rate_lpm: float = DEFAULT_COP_DHW_FLOW_RATE,
     pump_power_w: float = DEFAULT_COP_PUMP_POWER,
     heat_strip_power_w: float = DEFAULT_COP_HEAT_STRIP_POWER,
     aux_heater_power_w: float = DEFAULT_COP_AUX_HEATER_POWER,
@@ -84,6 +87,7 @@ def compute_cop_metrics(
     is_cooling_mode = (
         operating_mode in ("Cooling", "Hot Water + Cooling") and not valve_3w_on
     )
+    active_flow_rate_lpm = float(dhw_flow_rate_lpm) if valve_3w_on else float(flow_rate_lpm)
 
     delta_t: float | None = None
     q_thermal = 0.0
@@ -109,7 +113,7 @@ def compute_cop_metrics(
         if raw_dt <= 0:
             status = "Stabilizing"
         else:
-            q_thermal = round(float(flow_rate_lpm) * WATER_CP_W_PER_LPM_K * raw_dt, 1)
+            q_thermal = round(active_flow_rate_lpm * WATER_CP_W_PER_LPM_K * raw_dt, 1)
             if p_elec > 0:
                 cop = round(min(q_thermal / p_elec, 15.0), 2)
             status = "Cooling (EER)" if is_cooling_mode else ("DHW" if valve_3w_on else "Heating")
@@ -119,6 +123,7 @@ def compute_cop_metrics(
         "thermal_power_w": q_thermal,
         "electrical_power_w": p_elec,
         "delta_t_c": delta_t,
+        "flow_rate_lpm": active_flow_rate_lpm,
         "status": status,
         "breakdown": {
             "inverter_w": round(p_inv, 1),
@@ -149,6 +154,9 @@ class NordlineCopEstimator:
 
         opts = dict(entry.options)
         self.flow_rate_lpm: float = float(opts.get(CONF_COP_FLOW_RATE, DEFAULT_COP_FLOW_RATE))
+        self.dhw_flow_rate_lpm: float = float(
+            opts.get(CONF_COP_DHW_FLOW_RATE, DEFAULT_COP_DHW_FLOW_RATE)
+        )
         self.pump_power_w: float = DEFAULT_COP_PUMP_POWER
         self.heat_strip_power_w: float = DEFAULT_COP_HEAT_STRIP_POWER
         self.aux_heater_power_w: float = DEFAULT_COP_AUX_HEATER_POWER
@@ -171,8 +179,8 @@ class NordlineCopEstimator:
                 _LOGGER.error("Error in COP estimator callback: %s", err)
 
     async def async_set_flow_rate(self, value: float, persist: bool = True) -> None:
-        """Update local water flow rate (L/min)."""
-        self.flow_rate_lpm = round(max(1.0, min(50.0, float(value))), 1)
+        """Update local space heating/cooling water flow rate (L/min)."""
+        self.flow_rate_lpm = round(max(1.0, min(50.0, float(value))), 2)
         if persist:
             new_options = dict(self.entry.options)
             if new_options.get(CONF_COP_FLOW_RATE) != self.flow_rate_lpm:
@@ -180,10 +188,22 @@ class NordlineCopEstimator:
                 self.hass.config_entries.async_update_entry(self.entry, options=new_options)
         self._notify()
 
+    async def async_set_dhw_flow_rate(self, value: float, persist: bool = True) -> None:
+        """Update local hot water (DHW) flow rate (L/min)."""
+        self.dhw_flow_rate_lpm = round(max(1.0, min(50.0, float(value))), 2)
+        if persist:
+            new_options = dict(self.entry.options)
+            if new_options.get(CONF_COP_DHW_FLOW_RATE) != self.dhw_flow_rate_lpm:
+                new_options[CONF_COP_DHW_FLOW_RATE] = self.dhw_flow_rate_lpm
+                self.hass.config_entries.async_update_entry(self.entry, options=new_options)
+        self._notify()
+
     async def async_apply_options(self, options: dict[str, Any]) -> None:
-        """Reload flow rate from updated entry options."""
+        """Reload flow rates from updated entry options."""
         if CONF_COP_FLOW_RATE in options:
             self.flow_rate_lpm = float(options[CONF_COP_FLOW_RATE])
+        if CONF_COP_DHW_FLOW_RATE in options:
+            self.dhw_flow_rate_lpm = float(options[CONF_COP_DHW_FLOW_RATE])
         self._notify()
 
     def calculate(self) -> dict[str, Any]:
@@ -193,6 +213,7 @@ class NordlineCopEstimator:
             telemetry=self.hub.telemetry_data,
             operating_mode=str(op_mode) if op_mode is not None else None,
             flow_rate_lpm=self.flow_rate_lpm,
+            dhw_flow_rate_lpm=self.dhw_flow_rate_lpm,
             pump_power_w=self.pump_power_w,
             heat_strip_power_w=self.heat_strip_power_w,
             aux_heater_power_w=self.aux_heater_power_w,

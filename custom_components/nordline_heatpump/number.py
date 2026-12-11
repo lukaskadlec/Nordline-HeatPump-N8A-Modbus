@@ -24,6 +24,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
+    CONF_COP_DHW_FLOW_RATE,
     CONF_COP_FLOW_RATE,
     CONF_ROOM_KP,
     CONF_ROOM_TARGET_TEMP,
@@ -122,12 +123,32 @@ async def async_setup_entry(
         pass
 
     if hub.cop_estimator is not None:
-        entities.append(
-            NordlineCopFlowNumber(
-                hub=hub,
-                estimator=hub.cop_estimator,
-                entry=entry,
-            )
+        est = hub.cop_estimator
+        entities.extend(
+            [
+                NordlineCopFlowNumber(
+                    hub=hub,
+                    estimator=est,
+                    entry=entry,
+                    unique_suffix="cop_water_flow_rate",
+                    name="[COP] Config - Water Flow Rate",
+                    option_key=CONF_COP_FLOW_RATE,
+                    icon="mdi:water-sync",
+                    getter=lambda e: e.flow_rate_lpm,
+                    setter=lambda e, v, p: e.async_set_flow_rate(v, persist=p),
+                ),
+                NordlineCopFlowNumber(
+                    hub=hub,
+                    estimator=est,
+                    entry=entry,
+                    unique_suffix="cop_dhw_water_flow_rate",
+                    name="[COP] Config - Hot Water Flow Rate",
+                    option_key=CONF_COP_DHW_FLOW_RATE,
+                    icon="mdi:water-boiler",
+                    getter=lambda e: e.dhw_flow_rate_lpm,
+                    setter=lambda e, v, p: e.async_set_dhw_flow_rate(v, persist=p),
+                ),
+            ]
         )
 
     async_add_entities(entities)
@@ -283,20 +304,29 @@ class NordlineCopFlowNumber(NordlineHeatPumpEntity, NumberEntity, RestoreEntity)
     _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value = 1.0
     _attr_native_max_value = 50.0
-    _attr_native_step = 0.1
+    _attr_native_step = 0.01
     _attr_native_unit_of_measurement = "L/min"
-    _attr_icon = "mdi:water-sync"
 
     def __init__(
         self,
         hub: NordlineHeatPumpHub,
         estimator: NordlineCopEstimator,
         entry: ConfigEntry,
+        unique_suffix: str,
+        name: str,
+        option_key: str,
+        icon: str,
+        getter: Any,
+        setter: Any,
     ) -> None:
         """Initialize local water flow rate number entity."""
-        super().__init__(hub, "cop_water_flow_rate", "[COP] Config - Water Flow Rate")
+        super().__init__(hub, unique_suffix, name)
         self._estimator = estimator
         self._entry = entry
+        self._option_key = option_key
+        self._getter = getter
+        self._setter = setter
+        self._attr_icon = icon
 
     @property
     def available(self) -> bool:
@@ -306,13 +336,13 @@ class NordlineCopFlowNumber(NordlineHeatPumpEntity, NumberEntity, RestoreEntity)
     @property
     def native_value(self) -> float:
         """Return current configured water flow rate (L/min)."""
-        return float(self._estimator.flow_rate_lpm)
+        return float(self._getter(self._estimator))
 
     async def async_added_to_hass(self) -> None:
         """Restore previous value if not explicitly set in entry options."""
         await super().async_added_to_hass()
         self.async_on_remove(self._estimator.register_callback(self.async_write_ha_state))
-        if CONF_COP_FLOW_RATE not in self._entry.options:
+        if self._option_key not in self._entry.options:
             last_state = await self.async_get_last_state()
             if (
                 last_state is not None
@@ -321,10 +351,10 @@ class NordlineCopFlowNumber(NordlineHeatPumpEntity, NumberEntity, RestoreEntity)
                 try:
                     restored = float(last_state.state)
                     if self._attr_native_min_value <= restored <= self._attr_native_max_value:
-                        await self._estimator.async_set_flow_rate(restored, persist=False)
+                        await self._setter(self._estimator, restored, False)
                 except (ValueError, TypeError):
                     pass
 
     async def async_set_native_value(self, value: float) -> None:
         """Update local water flow rate."""
-        await self._estimator.async_set_flow_rate(float(value), persist=True)
+        await self._setter(self._estimator, float(value), True)

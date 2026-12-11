@@ -78,7 +78,7 @@ Hesla menu a speciální funkce LCD ovladače (IAW2-0620_1.pdf str. 21-27):
 
 
 --------------------------------------------------------------------------------
-2.1 TAXONOMIE POJMENOVÁNÍ A ŘAZENÍ PRO HOME ASSISTANT MQTT DISCOVERY
+2.1 TAXONOMIE POJMENOVÁNÍ A ŘAZENÍ ENTIT PRO HOME ASSISTANT
 --------------------------------------------------------------------------------
 Pro zajištění přehledného logického seskupení a abecedního řazení na kartách 
 v Home Assistant dodržuje všech 109 konfiguračních registrů a 42 senzorů 

@@ -167,7 +167,7 @@ class NordlineLcdStatusSensor(NordlineHeatPumpEntity, SensorEntity):
     def native_value(self) -> str:
         """Return active bus controller description."""
         if self._hub.lcd_emulator_enabled:
-            return "Emulated (Node-RED/HA Responder)"
+            return "Emulated (HA Responder)"
         return "Physical LCD Wall Unit Active"
 
 
@@ -210,117 +210,6 @@ class NordlineRoomAverageSensor(NordlineHeatPumpEntity, SensorEntity):
         """Subscribe to room controller updates."""
         await super().async_added_to_hass()
         self.async_on_remove(self._controller.register_callback(self.async_write_ha_state))
-
-
-class NordlineEstimatedCopSensor(NordlineHeatPumpEntity, SensorEntity):
-    """Live estimated COP sensor derived from water delta-T, flow rate, and total electrical input."""
-
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 2
-    _attr_icon = "mdi:chart-line"
-
-    def __init__(self, hub: NordlineHeatPumpHub, estimator: NordlineCopEstimator) -> None:
-        """Initialize estimated COP sensor."""
-        super().__init__(hub, "estimated_cop", "[System] Efficiency - Estimated COP")
-        self._estimator = estimator
-
-    @property
-    def native_value(self) -> float | None:
-        """Return live estimated COP."""
-        if not self._hub.telemetry_data:
-            return None
-        return float(self._estimator.calculate()["cop"])
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """Expose detailed thermal/electrical breakdown for diagnostics."""
-        res = self._estimator.calculate()
-        return {
-            "status": res["status"],
-            "delta_t_c": res["delta_t_c"],
-            "thermal_power_w": res["thermal_power_w"],
-            "electrical_power_w": res["electrical_power_w"],
-            "flow_rate_lpm": self._estimator.flow_rate_lpm,
-            **res["breakdown"],
-        }
-
-    async def async_added_to_hass(self) -> None:
-        """Subscribe to both hub telemetry and flow rate changes."""
-        await super().async_added_to_hass()
-        self.async_on_remove(self._estimator.register_callback(self.async_write_ha_state))
-
-
-class NordlineEstimatedThermalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
-    """Live estimated thermal heating/cooling output power (W)."""
-
-    _attr_device_class = SensorDeviceClass.POWER
-    _attr_native_unit_of_measurement = UnitOfPower.WATT
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 0
-    _attr_icon = "mdi:fire"
-
-    def __init__(self, hub: NordlineHeatPumpHub, estimator: NordlineCopEstimator) -> None:
-        """Initialize estimated thermal power sensor."""
-        super().__init__(
-            hub,
-            "estimated_thermal_power",
-            "[System] Power - Estimated Thermal Output",
-        )
-        self._estimator = estimator
-
-    @property
-    def native_value(self) -> float | None:
-        """Return live estimated thermal output in Watts."""
-        if not self._hub.telemetry_data:
-            return None
-        return float(self._estimator.calculate()["thermal_power_w"])
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """Expose delta-T and flow rate."""
-        res = self._estimator.calculate()
-        return {
-            "status": res["status"],
-            "delta_t_c": res["delta_t_c"],
-            "flow_rate_lpm": self._estimator.flow_rate_lpm,
-        }
-
-    async def async_added_to_hass(self) -> None:
-        """Subscribe to both hub telemetry and flow rate changes."""
-        await super().async_added_to_hass()
-        self.async_on_remove(self._estimator.register_callback(self.async_write_ha_state))
-
-
-class NordlineEstimatedElectricalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
-    """Live estimated total electrical input power (W), including pump, fan, heat strips, and aux heater."""
-
-    _attr_device_class = SensorDeviceClass.POWER
-    _attr_native_unit_of_measurement = UnitOfPower.WATT
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 0
-    _attr_icon = "mdi:flash"
-
-    def __init__(self, hub: NordlineHeatPumpHub, estimator: NordlineCopEstimator) -> None:
-        """Initialize estimated electrical input power sensor."""
-        super().__init__(
-            hub,
-            "estimated_electrical_power",
-            "[System] Power - Estimated Electrical Input",
-        )
-        self._estimator = estimator
-
-    @property
-    def native_value(self) -> float | None:
-        """Return live estimated total electrical input in Watts."""
-        if not self._hub.telemetry_data:
-            return None
-        return float(self._estimator.calculate()["electrical_power_w"])
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """Expose individual electrical load breakdown (W)."""
-        res = self._estimator.calculate()
-        return dict(res["breakdown"])
 
 
 class NordlineRoomStatusSensor(NordlineHeatPumpEntity, SensorEntity):
@@ -378,7 +267,7 @@ class NordlineEstimatedCopSensor(NordlineHeatPumpEntity, SensorEntity):
             "delta_t_c": res["delta_t_c"],
             "thermal_power_w": res["thermal_power_w"],
             "electrical_power_w": res["electrical_power_w"],
-            "flow_rate_lpm": self._estimator.flow_rate_lpm,
+            "flow_rate_lpm": res["flow_rate_lpm"],
             **res["breakdown"],
         }
 
@@ -420,7 +309,7 @@ class NordlineEstimatedThermalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
         return {
             "status": res["status"],
             "delta_t_c": res["delta_t_c"],
-            "flow_rate_lpm": self._estimator.flow_rate_lpm,
+            "flow_rate_lpm": res["flow_rate_lpm"],
         }
 
     async def async_added_to_hass(self) -> None:
