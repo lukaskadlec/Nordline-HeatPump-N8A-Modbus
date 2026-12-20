@@ -24,6 +24,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .aux_heater_mode_guard import NordlineAuxHeaterModeGuard
 from .const import DOMAIN, TELEMETRY_SENSORS_META
 from .cop_estimator import NordlineCopEstimator
 from .entity import NordlineHeatPumpEntity
@@ -73,6 +74,11 @@ async def async_setup_entry(
                 NordlineEstimatedThermalPowerSensor(hub, hub.cop_estimator),
                 NordlineEstimatedElectricalPowerSensor(hub, hub.cop_estimator),
             ]
+        )
+
+    if hub.aux_heater_mode_guard is not None:
+        entities.append(
+            NordlineAuxHeaterModeGuardStatusSensor(hub, hub.aux_heater_mode_guard)
         )
 
     async_add_entities(entities)
@@ -348,3 +354,54 @@ class NordlineEstimatedElectricalPowerSensor(NordlineHeatPumpEntity, SensorEntit
         """Expose individual electrical load breakdown (W)."""
         res = self._estimator.calculate()
         return dict(res["breakdown"])
+
+
+class NordlineAuxHeaterModeGuardStatusSensor(NordlineHeatPumpEntity, SensorEntity):
+    """Diagnostic sensor showing Aux Electric Heater (O09) -> Hot Water mode guard state."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:water-thermometer"
+
+    def __init__(
+        self,
+        hub: NordlineHeatPumpHub,
+        guard: NordlineAuxHeaterModeGuard,
+    ) -> None:
+        """Initialize aux heater mode guard diagnostic sensor."""
+        super().__init__(
+            hub,
+            "aux_heater_mode_guard_status",
+            "[System] Status - Aux Heater Mode Guard",
+        )
+        self._guard = guard
+
+    @property
+    def available(self) -> bool:
+        """Diagnostic status remains available regardless of serial port state."""
+        return True
+
+    @property
+    def native_value(self) -> str:
+        """Return human-readable mode guard status."""
+        return self._guard.last_status
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose saved recovery mode and live guard diagnostics."""
+        return {
+            "enabled": self._guard.enabled,
+            "r12_mode": self._guard.r12_mode,
+            "r12_not_used": self._guard.r12_is_not_used,
+            "aux_heater_on": self._guard.aux_heater_on,
+            "override_active": self._guard.override_active,
+            "saved_previous_mode": self._guard.saved_previous_mode,
+            "activated_at": self._guard.activated_at,
+            "restore_pending": self._guard.restore_pending,
+            "last_action_time": self._guard.last_action_time,
+            "cooldown_active": self._guard.cooldown_active,
+        }
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to guard state updates."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._guard.register_callback(self.async_write_ha_state))

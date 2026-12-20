@@ -24,6 +24,25 @@ DEFAULT_ROOM_ADJUST_TIME_2 = "13:00"
 ROOM_AVG_WINDOW_SECONDS = 6 * 3600  # 6-hour rolling window
 HEATING_SETPOINT_REG = 1192
 
+# Auxiliary Electric Heater (O09) -> Hot Water Mode Guard (0 EEPROM writes for config)
+CONF_AUX_HEATER_DHW_GUARD_ENABLE = "aux_heater_dhw_guard_enable"
+DEFAULT_AUX_HEATER_DHW_GUARD_ENABLE = False
+OPERATING_MODE_REG = 1012
+OPERATING_MODE_KEY = "operating_mode"
+HOT_WATER_MODE = "Hot Water"
+AUX_HEATER_TELEMETRY_KEY = "Auxiliary Electric Heater (O09)"
+ELECTRIC_HEATING_MODE_REG = 1202
+ELECTRIC_HEATING_MODE_KEY = "electric_heating_mode"
+ELECTRIC_HEATING_MODE_NOT_USED = "Not used"
+VALID_OPERATING_MODES: tuple[str, ...] = (
+    "Hot Water",
+    "Heating",
+    "Cooling",
+    "Hot Water + Heating",
+    "Hot Water + Cooling",
+)
+BLOCK_1_SYNC_FLAG = 0x0002
+
 # Local Estimated COP & Power Configuration & Fixed Defaults (0 EEPROM writes)
 CONF_COP_FLOW_RATE = "cop_water_flow_lpm"
 DEFAULT_COP_FLOW_RATE = 11.7          # L/min (0.70 m³/h)

@@ -12,6 +12,7 @@ Nativní uživatelská integrace (HACS) pro Home Assistant zajišťující obous
 - **Kompletní pokrytí entit**: 21 hlavních ovládacích prvků, 88 pokročilých konfiguračních registrů a 42 živých telemetrických, reléových a alarmových senzorů.
 - **Vestavěná adaptivní pokojová regulace**: Diskrétní integrační (`I`) úprava `Heating Setpoint` 2× denně podle 6hodinového klouzavého průměru pokojové teploty (`≤ 2` zápisy do EEPROM denně, bez YAML automatizací) — viz [Průvodce pokojovou regulací](doc/ROOM_CONTROL.cz.md).
 - **Živý odhad COP a výkonů**: Aktuální odhadovaný topný faktor COP, tepelný výkon (`W`) a elektrický příkon (`W`) se samostatně nastavitelným průtokem pro topení a ohřev TUV (`0` zápisů do EEPROM).
+- **Hlídání režimu pro elektrokotel (odolné vůči restartu)**: Volitelný lokální přepínač (`Aux Heater Hot Water Only`) řešící chybu vestavěné dezinfekce (`G01..G04`) na desce PC8002 — vyžaduje `R12 = 0 (Not used)`, při sepnutí relé `[Output] (9) Aux Electric Heater` (`O09`) přepne `Operating Mode` na `Hot Water` a po vypnutí bezpečně vrátí předchozí režim (viz [Hlídání režimu pro elektrokotel](#hlídání-režimu-pro-elektrokotel-obejití-chyby-dezinfekce)).
 - **Bezpečná koexistence s fyzickým LCD**: Vestavěný 10sekundový watchdog ticha nástěnného panelu, úvodní synchronizace `Flag 128`, 5sekundový zámek zápisu a počítadlo `Daily EEPROM Writes`.
 
 > [!WARNING]
@@ -51,6 +52,18 @@ services:
     group_add:
       - "20"            # dialout
 ```
+
+---
+
+## Hlídání režimu pro elektrokotel (obejití chyby dezinfekce)
+
+Vestavěná funkce dezinfekce proti bakterii *Legionella* (`G01..G04`) v továrním firmwaru desky **PC8002** nefunguje sama o sobě spolehlivě: při spuštění dezinfekčního cyklu (například v režimu `Heating` nebo `Hot Water + Heating`) řídicí deska sepne relé pomocného elektrického ohřevu **`[Output] (9) Aux Electric Heater` (`O09`)** i tehdy, když je elektrokotel zakázán, aniž by spolehlivě přepla nebo udržela čistý režim ohřevu TUV (`Hot Water`), aby trojcestný ventil směroval teplo do bojleru.
+
+Pro obejití této chyby firmwaru zapněte lokální přepínač **`Aux Heater Hot Water Only`**:
+
+1. **Povinný předpoklad — elektrokotel musí být vypnutý (`R12 = Not used`):** Parametr **`[Temp] Heater - R12 Electric Heating Mode`** (`Reg 1202`) **musí být nastaven na `Not used` (`0`)**, aby běžný elektrický dohřev nespouštěl nechtěné přepínání režimů. Pokud je `R12` nastaveno na `Waterline` nebo `Water tank`, hlídání zůstává neaktivní (a případné aktivní přepnutí ihned vrátí zpět).
+2. **Automatické přepnutí na `Hot Water`:** Kdykoli živá telemetrie hlásí `O09 = On` (a aktuální `Operating Mode` ještě není `Hot Water`), integrace přepne **`Operating Mode`** (`Reg 1012`) na **`Hot Water`**, čímž udrží trojcestný ventil směrovaný do bojleru TUV až do vypnutí `O09`, a poté automaticky vrátí původní režim zpět.
+3. **Odolnost vůči restartu a ochrana EEPROM:** Původní režim se atomicky uloží do Home Assistant `.storage` ještě **před** zápisem `Hot Water` a maže se až poté, co deska PC8002 potvrdí obnovení původního režimu po Modbusu — náhlý restart ani výpadek napájení tak nikdy nenechá čerpadlo zaseknuté v režimu `Hot Water`. Obsahuje ochranu EEPROM proti rychlému cyklování a živou diagnostiku v entitě **`[System] Status - Aux Heater Mode Guard`**.
 
 ---
 

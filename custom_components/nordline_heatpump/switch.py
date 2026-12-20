@@ -13,7 +13,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import CONF_ROOM_CONTROL_ENABLE, CONFIG_REGISTERS, DOMAIN
+from .aux_heater_mode_guard import NordlineAuxHeaterModeGuard
+from .const import (
+    CONF_AUX_HEATER_DHW_GUARD_ENABLE,
+    CONF_ROOM_CONTROL_ENABLE,
+    CONFIG_REGISTERS,
+    DOMAIN,
+)
 from .entity import NordlineHeatPumpEntity
 from .hub import NordlineHeatPumpHub
 from .room_controller import NordlineRoomController
@@ -38,6 +44,11 @@ async def async_setup_entry(
 
     if hub.room_controller is not None:
         entities.append(NordlineRoomControlSwitch(hub, hub.room_controller, entry))
+
+    if hub.aux_heater_mode_guard is not None:
+        entities.append(
+            NordlineAuxHeaterModeGuardSwitch(hub, hub.aux_heater_mode_guard, entry)
+        )
 
     async_add_entities(entities)
 
@@ -140,3 +151,49 @@ class NordlineRoomControlSwitch(NordlineHeatPumpEntity, SwitchEntity, RestoreEnt
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable room temperature P-control."""
         await self._controller.async_set_enabled(False)
+
+
+class NordlineAuxHeaterModeGuardSwitch(NordlineHeatPumpEntity, SwitchEntity, RestoreEntity):
+    """Local switch enabling automatic Hot Water mode while Aux Electric Heater (O09) is ON."""
+
+    _attr_icon = "mdi:water-boiler"
+
+    def __init__(
+        self,
+        hub: NordlineHeatPumpHub,
+        guard: NordlineAuxHeaterModeGuard,
+        entry: ConfigEntry,
+    ) -> None:
+        """Initialize auxiliary electric heater Hot Water mode guard switch."""
+        super().__init__(hub, "aux_heater_hot_water_mode", "Aux Heater Hot Water Only")
+        self._guard = guard
+        self._entry = entry
+
+    @property
+    def available(self) -> bool:
+        """Guard setting remains configurable regardless of serial bus state."""
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        """Return True if the Aux Heater Hot Water mode guard is enabled."""
+        return self._guard.enabled
+
+    async def async_added_to_hass(self) -> None:
+        """Restore previous toggle state if not already stored in entry options."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._guard.register_callback(self.async_write_ha_state))
+        if CONF_AUX_HEATER_DHW_GUARD_ENABLE not in self._entry.options:
+            last_state = await self.async_get_last_state()
+            if last_state is not None and last_state.state in (STATE_ON, "off"):
+                await self._guard.async_set_enabled(
+                    last_state.state == STATE_ON, persist=False
+                )
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable automatic Hot Water mode when O09 is active."""
+        await self._guard.async_set_enabled(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable automatic Hot Water mode (and restore previous mode if active)."""
+        await self._guard.async_set_enabled(False)

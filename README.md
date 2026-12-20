@@ -12,6 +12,7 @@ Native Home Assistant custom integration (HACS) for bidirectional monitoring and
 - **Complete Entity Coverage**: 21 primary controls, 88 service/configuration registers, and 42 live telemetry, relay, and alarm sensors.
 - **Built-In Adaptive Room Temperature Control**: Twice-daily discrete integral (`I`) adjustment of `Heating Setpoint` using a 6-hour rolling indoor temperature average (`≤ 2` EEPROM writes/day, zero YAML needed) — see [Room Control Guide](doc/ROOM_CONTROL.md).
 - **Live COP & Power Estimation**: Real-time estimated COP, thermal output (`W`), and electrical input (`W`) with separate configurable space-heating and hot-water flow rates (`0` EEPROM writes).
+- **Crash-Safe Aux Heater Hot Water Guard**: Optional local toggle (`Aux Heater Hot Water Only`) working around the stock PC8002 disinfection (`G01..G04`) bug — requires `R12 = 0 (Not used)`, switches `Operating Mode` to `Hot Water` while `[Output] (9) Aux Electric Heater` (`O09`) is ON, and safely restores the previous mode once OFF (see [Aux Heater Hot Water Guard](#aux-heater-hot-water-guard-disinfection-workaround)).
 - **Safe Wall-LCD Coexistence**: Built-in 10-second physical LCD silence watchdog, `Flag 128` full startup sync, 5-second pending write lock, and `Daily EEPROM Writes` diagnostic tracking.
 
 > [!WARNING]
@@ -51,6 +52,18 @@ services:
     group_add:
       - "20"            # dialout
 ```
+
+---
+
+## Aux Heater Hot Water Guard (Disinfection Workaround)
+
+The built-in Anti-Legionella disinfection function (`G01..G04`) on stock **PC8002** firmware does not work reliably on its own: when a disinfection cycle runs (for example, while the heat pump is in `Heating` or `Hot Water + Heating` mode), the controller activates the auxiliary electric heater relay **`[Output] (9) Aux Electric Heater` (`O09`)** even when the electric heater is disabled, without reliably switching to or holding DHW-only (`Hot Water`) mode so the 3-way valve directs heat into the boiler tank.
+
+To work around this firmware bug, enable the local **`Aux Heater Hot Water Only`** toggle:
+
+1. **Mandatory prerequisite — disable normal electric heating (`R12 = Not used`):** Set **`[Temp] Heater - R12 Electric Heating Mode`** (`Reg 1202`) to **`Not used` (`0`)**. The guard is **strictly gated on `R12 = Not used`** so normal backup electric heating never causes unwanted mode switches. If `R12` is set to `Waterline` or `Water tank`, the guard remains inactive (and immediately restores any active override).
+2. **Automatic `Hot Water` switching:** Whenever live telemetry reports `O09 = On` (and `Operating Mode` is not already `Hot Water`), the integration switches **`Operating Mode`** (`Reg 1012`) to **`Hot Water`**, keeping the 3-way valve directed to the DHW tank until `O09` turns `Off`, then automatically restores the previous mode.
+3. **Crash-safe & EEPROM-safe:** The previous mode is persisted atomically to Home Assistant `.storage` **before** writing `Hot Water` and is cleared only after the PC8002 acknowledges the restore write over Modbus — so sudden restarts or power outages never leave the heat pump stuck in `Hot Water` mode. Includes rapid-cycling EEPROM protection and live diagnostics in **`[System] Status - Aux Heater Mode Guard`**.
 
 ---
 

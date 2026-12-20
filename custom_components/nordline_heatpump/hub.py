@@ -76,6 +76,9 @@ class NordlineHeatPumpHub:
         self.last_lcd_reply_time = time.time()  # Start with 10s grace period
         self.pending_event_flag = 0x8000  # Queue Flag 128 on startup
         self.pending_flags_queue: list[int] = []
+        self.block_ack_counts: dict[int, int] = {0x0002: 0, 0x0004: 0, 0x0008: 0}
+        self.master_block_sync_counts: dict[int, int] = {1: 0, 2: 0, 3: 0}
+        self.synced_blocks: set[int] = set()
 
         # Diagnostic: EEPROM daily write endurance counter
         self.daily_write_count = 0
@@ -94,9 +97,10 @@ class NordlineHeatPumpHub:
         # Writer reference for serial output
         self._writer: asyncio.StreamWriter | None = None
 
-        # Attached Indoor Room Temperature P-Controller & COP Estimator (set in __init__.py)
+        # Attached Controllers & Estimators (set in __init__.py)
         self.room_controller: Any = None
         self.cop_estimator: Any = None
+        self.aux_heater_mode_guard: Any = None
 
     @property
     def is_connected(self) -> bool:
@@ -116,6 +120,34 @@ class NordlineHeatPumpHub:
         if item and (time.time() - item["time"] < timeout):
             return item.get("val")
         return None
+
+    def is_block_sync_pending(self, flag: int) -> bool:
+        """Return True if a settings block sync flag is active or queued."""
+        return self.pending_event_flag == flag or flag in self.pending_flags_queue
+
+    def is_block_synced(self, block_num: int) -> bool:
+        """Return True if the specified configuration block (1..3) has synced from Master."""
+        return block_num in self.synced_blocks
+
+    @staticmethod
+    def _block_for_reg(reg: int) -> int | None:
+        """Return the configuration block number (1..3) for a register address, or None."""
+        if 1001 <= reg <= 1090:
+            return 1
+        if 1091 <= reg <= 1180:
+            return 2
+        if 1181 <= reg <= 1270:
+            return 3
+        return None
+
+    def _queue_full_resync(self) -> None:
+        """Queue Flag 128 (0x8000) so the Master re-sends all 3 configuration blocks."""
+        if self.pending_event_flag == 0x8000:
+            return
+        if self.pending_event_flag == 0:
+            self.pending_event_flag = 0x8000
+        elif 0x8000 not in self.pending_flags_queue:
+            self.pending_flags_queue.insert(0, 0x8000)
 
     def register_callback(self, callback: Callable[[], None]) -> Callable[[], None]:
         """Register a callback to be called when data updates."""
@@ -254,6 +286,7 @@ class NordlineHeatPumpHub:
             if self.lcd_emulator_enabled:
                 _LOGGER.info("Physical LCD traffic detected! Disabling internal LCD emulator immediately.")
                 self.lcd_emulator_enabled = False
+                self._notify_callbacks()
             return
 
         # 4. Master Periodic Poll for LCD Display (01 03 0B B9 00 15 57 C4)
@@ -338,6 +371,7 @@ class NordlineHeatPumpHub:
             if not self.lcd_emulator_enabled:
                 _LOGGER.info("No physical LCD replies for %.1fs. Assuming Slave 1 LCD emulation.", silence_duration)
                 self.lcd_emulator_enabled = True
+                self._notify_callbacks()
 
         if not self.lcd_emulator_enabled:
             # Bus silence: physical LCD will answer or we are in grace period
@@ -374,6 +408,9 @@ class NordlineHeatPumpHub:
             self.config_block2[:] = data_bytes
         elif block_num == 3:
             self.config_block3[:] = data_bytes
+        if block_num in self.master_block_sync_counts:
+            self.master_block_sync_counts[block_num] += 1
+            self.synced_blocks.add(block_num)
 
         # Unpack 90 registers, guarding pending writes within the 5.0s lock window
         now_ts = time.time()
@@ -435,17 +472,31 @@ class NordlineHeatPumpHub:
     def _handle_master_clear_reg3011(self) -> None:
         """Acknowledge Master's clear of Register 3011 and finalize handshake."""
         prev_flag = self.pending_event_flag
+        retry_flag_128 = False
+
         if prev_flag == 0x8000:
-            self.config_initialized = True
-            _LOGGER.info("Full Flag 128 initialization handshake complete! All 270 registers synchronized.")
+            missing_blocks = [b for b in (1, 2, 3) if b not in self.synced_blocks]
+            if missing_blocks:
+                retry_flag_128 = True
+                _LOGGER.warning(
+                    "Flag 128 handshake incomplete (missing Block(s) %s); keeping Flag 128 queued to retry full sync.",
+                    missing_blocks,
+                )
+            else:
+                self.config_initialized = True
+                _LOGGER.info("Full Flag 128 initialization handshake complete! All 270 registers synchronized.")
         elif prev_flag != 0:
             _LOGGER.info("Single block settings synchronization acknowledged (Flag %d).", prev_flag)
+            if prev_flag in self.block_ack_counts:
+                self.block_ack_counts[prev_flag] += 1
             # Clear pending writes associated with the acknowledged block flag
             expired_regs = [r for r, p in self._pending_writes.items() if p.get("flag") == prev_flag]
             for r in expired_regs:
                 self._pending_writes.pop(r, None)
 
-        if self.pending_flags_queue:
+        if retry_flag_128:
+            self.pending_event_flag = 0x8000
+        elif self.pending_flags_queue:
             self.pending_event_flag = self.pending_flags_queue.pop(0)
             _LOGGER.info("Advancing to next queued sync flag: %d", self.pending_event_flag)
         else:
@@ -459,12 +510,24 @@ class NordlineHeatPumpHub:
     def _handle_master_read_block(self, start_reg: int) -> None:
         """Answer Master FC 03 read request with the requested 180-byte block."""
         if start_reg == 1001:
+            block_num = 1
             data = self.config_block1
         elif start_reg == 1091:
+            block_num = 2
             data = self.config_block2
         elif start_reg == 1181:
+            block_num = 3
             data = self.config_block3
         else:
+            return
+
+        if block_num not in self.synced_blocks:
+            _LOGGER.warning(
+                "Refusing Master FC 03 read for unsynced Block %d (Reg %d) to prevent zeroing heat pump EEPROM; queuing Flag 128 resync.",
+                block_num,
+                start_reg,
+            )
+            self._queue_full_resync()
             return
 
         resp = bytearray([0x01, 0x03, 0xB4]) + data
@@ -486,6 +549,16 @@ class NordlineHeatPumpHub:
 
         if reg not in CONFIG_REGISTERS_BY_REG:
             _LOGGER.error("Register %d is not defined in configuration specification.", reg)
+            return False
+
+        block_num = self._block_for_reg(reg)
+        if block_num is None or block_num not in self.synced_blocks:
+            _LOGGER.warning(
+                "Cannot write register %d: Block %s has not been synchronized from heat pump; queuing Flag 128 resync to prevent zeroing unsynced registers.",
+                reg,
+                block_num,
+            )
+            self._queue_full_resync()
             return False
 
         # --- EEPROM DAILY WRITE TRACKER ---
@@ -571,6 +644,25 @@ class NordlineHeatPumpHub:
                 "Cannot write time setting (Reg %d, %d): Configuration not yet initialized (Flag 128 pending).",
                 reg_hour, reg_minute
             )
+            return False
+
+        block_h = self._block_for_reg(reg_hour)
+        block_m = self._block_for_reg(reg_minute)
+        if (
+            block_h is None
+            or block_m is None
+            or block_h not in self.synced_blocks
+            or block_m not in self.synced_blocks
+        ):
+            _LOGGER.warning(
+                "Cannot write time setting (Reg %d, %d): required Block(s) (%s, %s) not synchronized from heat pump (synced=%s); queuing Flag 128 resync.",
+                reg_hour,
+                reg_minute,
+                block_h,
+                block_m,
+                sorted(self.synced_blocks),
+            )
+            self._queue_full_resync()
             return False
 
         # --- EEPROM DAILY WRITE TRACKER ---
