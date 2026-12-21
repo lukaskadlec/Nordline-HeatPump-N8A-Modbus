@@ -24,6 +24,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
+    CONF_COP_DELTA_T_OFFSET,
     CONF_COP_DHW_FLOW_RATE,
     CONF_COP_FLOW_RATE,
     CONF_ROOM_KP,
@@ -112,7 +113,6 @@ async def async_setup_entry(
             "cop_water_pump_power",
             "cop_heat_strip_power",
             "cop_aux_heater_power",
-            "cop_delta_t_offset",
         ):
             old_eid = ent_reg.async_get_entity_id(
                 "number", DOMAIN, f"nordline_heatpump_{old_suffix}"
@@ -147,6 +147,11 @@ async def async_setup_entry(
                     icon="mdi:water-boiler",
                     getter=lambda e: e.dhw_flow_rate_lpm,
                     setter=lambda e, v, p: e.async_set_dhw_flow_rate(v, persist=p),
+                ),
+                NordlineCopDeltaTOffsetNumber(
+                    hub=hub,
+                    estimator=est,
+                    entry=entry,
                 ),
             ]
         )
@@ -358,3 +363,62 @@ class NordlineCopFlowNumber(NordlineHeatPumpEntity, NumberEntity, RestoreEntity)
     async def async_set_native_value(self, value: float) -> None:
         """Update local water flow rate."""
         await self._setter(self._estimator, float(value), True)
+
+
+class NordlineCopDeltaTOffsetNumber(NordlineHeatPumpEntity, NumberEntity, RestoreEntity):
+    """Local water inlet/outlet delta-T calibration offset (°C) for Estimated COP (zero EEPROM wear)."""
+
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_device_class = getattr(NumberDeviceClass, "TEMPERATURE_DELTA", None)
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_native_min_value = -5.0
+    _attr_native_max_value = 5.0
+    _attr_native_step = 0.05
+    _attr_icon = "mdi:thermometer-plus"
+
+    def __init__(
+        self,
+        hub: NordlineHeatPumpHub,
+        estimator: NordlineCopEstimator,
+        entry: ConfigEntry,
+    ) -> None:
+        """Initialize local water delta-T calibration offset entity."""
+        super().__init__(
+            hub,
+            "cop_delta_t_offset",
+            "[COP] Config - Water Delta-T Calibration",
+        )
+        self._estimator = estimator
+        self._entry = entry
+
+    @property
+    def available(self) -> bool:
+        """Calibration offset remains configurable regardless of serial bus state."""
+        return True
+
+    @property
+    def native_value(self) -> float:
+        """Return current configured delta-T calibration offset (°C)."""
+        return float(self._estimator.delta_t_offset_c)
+
+    async def async_added_to_hass(self) -> None:
+        """Restore previous calibration offset if not explicitly set in entry options."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._estimator.register_callback(self.async_write_ha_state))
+        if CONF_COP_DELTA_T_OFFSET not in self._entry.options:
+            last_state = await self.async_get_last_state()
+            if (
+                last_state is not None
+                and last_state.state not in (None, "", STATE_UNKNOWN, STATE_UNAVAILABLE)
+            ):
+                try:
+                    restored = float(last_state.state)
+                    if self._attr_native_min_value <= restored <= self._attr_native_max_value:
+                        await self._estimator.async_set_delta_t_offset(restored, persist=False)
+                except (ValueError, TypeError):
+                    pass
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Update local water delta-T calibration offset."""
+        await self._estimator.async_set_delta_t_offset(float(value), persist=True)

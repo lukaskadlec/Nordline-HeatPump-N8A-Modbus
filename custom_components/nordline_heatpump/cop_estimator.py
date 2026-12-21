@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Callable
 
 from .const import (
+    CONF_COP_DELTA_T_OFFSET,
     CONF_COP_DHW_FLOW_RATE,
     CONF_COP_FLOW_RATE,
     DEFAULT_COP_AUX_HEATER_POWER,
@@ -123,6 +124,7 @@ def compute_cop_metrics(
         "thermal_power_w": q_thermal,
         "electrical_power_w": p_elec,
         "delta_t_c": delta_t,
+        "delta_t_offset_c": round(float(delta_t_offset_c), 2),
         "flow_rate_lpm": active_flow_rate_lpm,
         "status": status,
         "breakdown": {
@@ -160,7 +162,9 @@ class NordlineCopEstimator:
         self.pump_power_w: float = DEFAULT_COP_PUMP_POWER
         self.heat_strip_power_w: float = DEFAULT_COP_HEAT_STRIP_POWER
         self.aux_heater_power_w: float = DEFAULT_COP_AUX_HEATER_POWER
-        self.delta_t_offset_c: float = DEFAULT_COP_DELTA_T_OFFSET
+        self.delta_t_offset_c: float = float(
+            opts.get(CONF_COP_DELTA_T_OFFSET, DEFAULT_COP_DELTA_T_OFFSET)
+        )
 
     def register_callback(self, callback: Callable[[], None]) -> Callable[[], None]:
         """Register callback notified when water flow rate changes."""
@@ -198,12 +202,24 @@ class NordlineCopEstimator:
                 self.hass.config_entries.async_update_entry(self.entry, options=new_options)
         self._notify()
 
+    async def async_set_delta_t_offset(self, value: float, persist: bool = True) -> None:
+        """Update local water inlet/outlet delta-T calibration offset (°C)."""
+        self.delta_t_offset_c = round(max(-5.0, min(5.0, float(value))), 2)
+        if persist:
+            new_options = dict(self.entry.options)
+            if new_options.get(CONF_COP_DELTA_T_OFFSET) != self.delta_t_offset_c:
+                new_options[CONF_COP_DELTA_T_OFFSET] = self.delta_t_offset_c
+                self.hass.config_entries.async_update_entry(self.entry, options=new_options)
+        self._notify()
+
     async def async_apply_options(self, options: dict[str, Any]) -> None:
-        """Reload flow rates from updated entry options."""
+        """Reload flow rates and delta-T calibration from updated entry options."""
         if CONF_COP_FLOW_RATE in options:
             self.flow_rate_lpm = float(options[CONF_COP_FLOW_RATE])
         if CONF_COP_DHW_FLOW_RATE in options:
             self.dhw_flow_rate_lpm = float(options[CONF_COP_DHW_FLOW_RATE])
+        if CONF_COP_DELTA_T_OFFSET in options:
+            self.delta_t_offset_c = round(max(-5.0, min(5.0, float(options[CONF_COP_DELTA_T_OFFSET]))), 2)
         self._notify()
 
     def calculate(self) -> dict[str, Any]:

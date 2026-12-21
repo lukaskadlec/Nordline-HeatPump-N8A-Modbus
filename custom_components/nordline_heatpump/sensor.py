@@ -271,6 +271,7 @@ class NordlineEstimatedCopSensor(NordlineHeatPumpEntity, SensorEntity):
         return {
             "status": res["status"],
             "delta_t_c": res["delta_t_c"],
+            "delta_t_offset_c": res["delta_t_offset_c"],
             "thermal_power_w": res["thermal_power_w"],
             "electrical_power_w": res["electrical_power_w"],
             "flow_rate_lpm": res["flow_rate_lpm"],
@@ -315,6 +316,7 @@ class NordlineEstimatedThermalPowerSensor(NordlineHeatPumpEntity, SensorEntity):
         return {
             "status": res["status"],
             "delta_t_c": res["delta_t_c"],
+            "delta_t_offset_c": res["delta_t_offset_c"],
             "flow_rate_lpm": res["flow_rate_lpm"],
         }
 
